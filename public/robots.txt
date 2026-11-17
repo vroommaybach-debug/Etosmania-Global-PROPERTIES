@@ -8,4 +8,4 @@ Allow: /about
 Allow: /contact
 Disallow: /admin
 
-Sitemap: https://etosmaniaglobalproperties.com/sitemap.xml
+Sitemap: https://etosmaniaglobalproperties.online/sitemap.xml

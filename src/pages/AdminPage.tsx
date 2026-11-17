@@ -1,10 +1,9 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Plus,
   Trash2,
   Building2,
   Calendar,
-  Mail,
   RotateCcw,
   Lock,
   CheckCircle2,
@@ -18,6 +17,8 @@ import {
   Users,
   Settings,
   Layers,
+  CloudUpload,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { verifyAdminPasscode } from '../utils/adminAuth';
@@ -29,7 +30,12 @@ import {
   ServiceItem,
   CoOwnershipAsset,
 } from '../types';
-import { compressImageFileToDataUrl, isValidImageSource } from '../utils/imageUpload';
+import {
+  compressImageFileToDataUrl,
+  isValidImageSource,
+  normalizeExternalImageUrl,
+  ImageOrientationCategory,
+} from '../utils/imageUpload';
 import { SafeImage } from '../components/common/SafeImage';
 
 type AdminTab =
@@ -49,6 +55,8 @@ export const AdminPage: React.FC = () => {
     siteConfig,
     bookings,
     inquiries,
+    lastSyncedAt,
+    isPushingLive,
     addProperty,
     updateProperty,
     deleteProperty,
@@ -62,6 +70,7 @@ export const AdminPage: React.FC = () => {
     updateCoOwnershipAsset,
     deleteCoOwnershipAsset,
     updateSiteConfig,
+    pushAllToLive,
     updateBookingStatus,
     resetDemoData,
   } = useData();
@@ -72,13 +81,18 @@ export const AdminPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('properties');
   const [statusBanner, setStatusBanner] = useState<string>('');
 
+  // Track detected orientation for uploaded thumbnails (Housing, Portrait, Landscape)
+  const [detectedOrientations, setDetectedOrientations] = useState<
+    Record<string, { category: ImageOrientationCategory; aspectLabel: string }>
+  >({});
+
   // =========================================================================
   // 1. PROPERTY EDITOR STATE (CREATE OR EDIT)
   // =========================================================================
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
   const [propTitle, setPropTitle] = useState('');
   const [propPrice, setPropPrice] = useState('');
-  const [propLocation, setPropLocation] = useState('Thomas Estate, Ajah, Lekki, Lagos');
+  const [propLocation, setPropLocation] = useState('Lekki–Ajah Corridor, Ajah, Lagos');
   const [propArea, setPropArea] = useState<LocationArea>('Ajah');
   const [propType, setPropType] = useState<PropertyType>('Residential');
   const [propBeds, setPropBeds] = useState('4');
@@ -100,7 +114,7 @@ export const AdminPage: React.FC = () => {
   const [editingDevId, setEditingDevId] = useState<string | null>(null);
   const [devName, setDevName] = useState('');
   const [devTagline, setDevTagline] = useState('');
-  const [devLocation, setDevLocation] = useState('Ajah, Lekki, Lagos');
+  const [devLocation, setDevLocation] = useState('Lekki–Ajah Corridor, Ajah, Lagos');
   const [devStartingPrice, setDevStartingPrice] = useState('₦88,000,000');
   const [devCompletion, setDevCompletion] = useState('Q4 2025');
   const [devStatus, setDevStatus] = useState<'Ongoing' | 'Completed' | 'Upcoming'>('Ongoing');
@@ -116,7 +130,7 @@ export const AdminPage: React.FC = () => {
   // =========================================================================
   const [editingCoId, setEditingCoId] = useState<string | null>(null);
   const [coTitle, setCoTitle] = useState('');
-  const [coLocation, setCoLocation] = useState('Thomas Estate Corridor, Ajah, Lekki');
+  const [coLocation, setCoLocation] = useState('Ajah, Lekki Corridor, Lagos');
   const [coTotalValue, setCoTotalValue] = useState('₦180,000,000');
   const [coPricePerSlot, setCoPricePerSlot] = useState('₦9,000,000');
   const [coTotalSlots, setCoTotalSlots] = useState('20');
@@ -138,13 +152,17 @@ export const AdminPage: React.FC = () => {
   const [srvCtaText, setSrvCtaText] = useState('Consult an Advisor');
 
   // =========================================================================
-  // 5. SITE & HERO CMS STATE
+  // 5. SITE & HERO CMS STATE (SYNCED WITH REAL-TIME SITECONFIG)
   // =========================================================================
   const [cmsConfig, setCmsConfig] = useState(siteConfig);
 
+  useEffect(() => {
+    setCmsConfig(siteConfig);
+  }, [siteConfig]);
+
   const showToast = (msg: string) => {
     setStatusBanner(msg);
-    setTimeout(() => setStatusBanner(''), 3500);
+    setTimeout(() => setStatusBanner(''), 4500);
   };
 
   const handleLogin = (e: React.FormEvent) => {
@@ -157,18 +175,74 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  // Image Upload / Camera / Link Handlers
-  const handleFileOrCameraUpload = async (
+  const handlePushAllLive = async () => {
+    const ok = await pushAllToLive();
+    if (ok) {
+      showToast('All properties, photos & hero settings pushed live to all users!');
+    } else {
+      showToast('Push completed locally; verify cloud connection.');
+    }
+  };
+
+  // Multi-file & Single-file Upload / Camera / Link Handlers
+  const handlePropertyFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setIsUploadingImage(true);
+    try {
+      const files: File[] = Array.from(fileList);
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const compressedDataUrl = await compressImageFileToDataUrl(file);
+        uploadedUrls.push(compressedDataUrl);
+      }
+
+      // Replace default Unsplash placeholder if untouched, or prepend new computer uploads as Cover
+      const isDefaultOnly =
+        propImages.length === 1 &&
+        propImages[0].includes('photo-1600596542815-ffad4c1539a9') &&
+        !editingPropertyId;
+
+      const updatedList = isDefaultOnly ? uploadedUrls : [...uploadedUrls, ...propImages];
+      setPropImages(updatedList);
+
+      // If currently editing an existing property, immediately push the new photo to Firestore!
+      if (editingPropertyId) {
+        const existing = properties.find((p) => p.id === editingPropertyId);
+        if (existing) {
+          await updateProperty({
+            ...existing,
+            images: updatedList,
+          });
+          showToast(
+            `Uploaded ${uploadedUrls.length} photo(s) & pushed live to ${editingPropertyId}!`
+          );
+          return;
+        }
+      }
+
+      showToast(
+        `Uploaded & optimized ${uploadedUrls.length} photo(s)! Click "Publish & Push Live" below.`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Could not process image file. Please select a JPG, PNG, or WEBP image.');
+    } finally {
+      setIsUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSingleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    onSuccessUrl: (dataUrl: string) => void
+    onSuccessUrl: (dataUrl: string) => Promise<void> | void
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploadingImage(true);
     try {
       const compressedDataUrl = await compressImageFileToDataUrl(file);
-      onSuccessUrl(compressedDataUrl);
-      showToast('Photo uploaded & optimized!');
+      await onSuccessUrl(compressedDataUrl);
     } catch (err) {
       console.error(err);
       showToast('Could not process image file.');
@@ -178,13 +252,31 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleAddImageUrl = () => {
-    if (!isValidImageSource(newImageUrl)) return;
-    setPropImages((prev) => [...prev, newImageUrl.trim()]);
+  const handleAddImageUrl = async () => {
+    if (!isValidImageSource(newImageUrl)) {
+      showToast('Please enter a valid image URL (https://...)');
+      return;
+    }
+    const normalized = normalizeExternalImageUrl(newImageUrl.trim());
+    const updatedList = [normalized, ...propImages];
+    setPropImages(updatedList);
     setNewImageUrl('');
+
+    if (editingPropertyId) {
+      const existing = properties.find((p) => p.id === editingPropertyId);
+      if (existing) {
+        await updateProperty({
+          ...existing,
+          images: updatedList,
+        });
+        showToast(`Added image link & pushed live to ${editingPropertyId}!`);
+        return;
+      }
+    }
+    showToast('Added image link to property gallery.');
   };
 
-  // Property Submit (Add or Update)
+  // Property Submit (Add or Update + Push Live)
   const handleSaveProperty = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericPrice = Number(propPrice.replace(/[^0-9]/g, '')) || 50000000;
@@ -195,63 +287,66 @@ export const AdminPage: React.FC = () => {
             'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1400&q=80',
           ];
 
-    if (editingPropertyId) {
-      const existing = properties.find((p) => p.id === editingPropertyId);
-      if (existing) {
-        await updateProperty({
-          ...existing,
+    try {
+      if (editingPropertyId) {
+        const existing = properties.find((p) => p.id === editingPropertyId);
+        if (existing) {
+          await updateProperty({
+            ...existing,
+            title: propTitle,
+            price: numericPrice,
+            priceFormatted: `₦${numericPrice.toLocaleString()}`,
+            location: propLocation,
+            area: propArea,
+            type: propType,
+            bedrooms: Number(propBeds) || 0,
+            bathrooms: Number(propBaths) || 0,
+            sqm: Number(propSqm) || 500,
+            description: propDesc,
+            images: cleanedImages,
+          });
+          showToast(`Updated & pushed property ${editingPropertyId} live to website!`);
+        }
+      } else {
+        await addProperty({
           title: propTitle,
           price: numericPrice,
           priceFormatted: `₦${numericPrice.toLocaleString()}`,
           location: propLocation,
           area: propArea,
           type: propType,
+          status: 'Available',
           bedrooms: Number(propBeds) || 0,
           bathrooms: Number(propBaths) || 0,
           sqm: Number(propSqm) || 500,
-          description: propDesc,
+          featured: true,
+          isNew: true,
+          description:
+            propDesc ||
+            'Verified property with clean title offered by Etosmania Global Properties Investment Limited.',
+          amenities: [
+            'Governor’s Consent / C of O Verified',
+            '24/7 Estate Security',
+            'Paved Road Network',
+            'Instant Allocation',
+          ],
           images: cleanedImages,
+          coordinates: { lat: 6.4698, lng: 3.5852 },
+          agent: {
+            name: 'Etosmania Advisory Desk',
+            role: 'Senior Property Consultant',
+            phone: '+234 913 845 3949',
+            whatsapp: '2349138453949',
+            avatar:
+              'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
+          },
         });
-        showToast(`Updated property ${editingPropertyId}`);
+        showToast('Published & pushed new property listing live to all users!');
       }
-    } else {
-      await addProperty({
-        title: propTitle,
-        price: numericPrice,
-        priceFormatted: `₦${numericPrice.toLocaleString()}`,
-        location: propLocation,
-        area: propArea,
-        type: propType,
-        status: 'Available',
-        bedrooms: Number(propBeds) || 0,
-        bathrooms: Number(propBaths) || 0,
-        sqm: Number(propSqm) || 500,
-        featured: true,
-        isNew: true,
-        description:
-          propDesc ||
-          'Verified property with clean title offered by Etosmania Global Properties Investment Limited.',
-        amenities: [
-          'Governor’s Consent / C of O Verified',
-          '24/7 Estate Security',
-          'Paved Road Network',
-          'Instant Allocation',
-        ],
-        images: cleanedImages,
-        coordinates: { lat: 6.4698, lng: 3.5852 },
-        agent: {
-          name: 'Etosmania Advisory Desk',
-          role: 'Senior Property Consultant',
-          phone: '+234 913 845 3949',
-          whatsapp: '2349138453949',
-          avatar:
-            'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-        },
-      });
-      showToast('Published new property listing!');
+      resetPropertyForm();
+    } catch {
+      showToast('Saved locally; cloud push encountered a size or network issue.');
     }
-
-    resetPropertyForm();
   };
 
   const startEditProperty = (p: Property) => {
@@ -273,7 +368,7 @@ export const AdminPage: React.FC = () => {
     setEditingPropertyId(null);
     setPropTitle('');
     setPropPrice('');
-    setPropLocation('Thomas Estate, Ajah, Lekki, Lagos');
+    setPropLocation('Lekki–Ajah Corridor, Ajah, Lagos');
     setPropArea('Ajah');
     setPropType('Residential');
     setPropBeds('4');
@@ -288,13 +383,30 @@ export const AdminPage: React.FC = () => {
   // Development Submit
   const handleSaveDevelopment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingDevId) {
-      const existing = developments.find((d) => d.id === editingDevId);
-      if (existing) {
-        await updateDevelopment({
-          ...existing,
+    try {
+      if (editingDevId) {
+        const existing = developments.find((d) => d.id === editingDevId);
+        if (existing) {
+          await updateDevelopment({
+            ...existing,
+            name: devName,
+            tagline: devTagline,
+            location: devLocation,
+            startingPrice: devStartingPrice,
+            completionDate: devCompletion,
+            status: devStatus,
+            totalUnits: Number(devTotalUnits) || 20,
+            availableUnits: Number(devAvailableUnits) || 5,
+            heroImage: devHeroImage,
+            gallery: [devHeroImage, ...(existing.gallery?.slice(1) || [])],
+            description: devDesc,
+          });
+          showToast(`Updated & pushed development ${editingDevId} live!`);
+        }
+      } else {
+        await addDevelopment({
           name: devName,
-          tagline: devTagline,
+          tagline: devTagline || 'Sustainable Community-Centered Estate',
           location: devLocation,
           startingPrice: devStartingPrice,
           completionDate: devCompletion,
@@ -302,35 +414,23 @@ export const AdminPage: React.FC = () => {
           totalUnits: Number(devTotalUnits) || 20,
           availableUnits: Number(devAvailableUnits) || 5,
           heroImage: devHeroImage,
+          gallery: [devHeroImage],
           description: devDesc,
+          highlights: [
+            'Governor’s Consent / C of O Verified',
+            'Flexible 6–12 Months Milestone Payment Plan',
+            'Paved Roads, Solar Street Lighting & 24/7 Security',
+          ],
         });
-        showToast(`Updated development ${editingDevId}`);
+        showToast('Published & pushed new Estate Development live!');
       }
-    } else {
-      await addDevelopment({
-        name: devName,
-        tagline: devTagline || 'Sustainable Community-Centered Estate',
-        location: devLocation,
-        startingPrice: devStartingPrice,
-        completionDate: devCompletion,
-        status: devStatus,
-        totalUnits: Number(devTotalUnits) || 20,
-        availableUnits: Number(devAvailableUnits) || 5,
-        heroImage: devHeroImage,
-        gallery: [devHeroImage],
-        description: devDesc,
-        highlights: [
-          'Governor’s Consent / C of O Verified',
-          'Flexible 6–12 Months Milestone Payment Plan',
-          'Paved Roads, Solar Street Lighting & 24/7 Security',
-        ],
-      });
-      showToast('Added new Estate Development!');
+      setEditingDevId(null);
+      setDevName('');
+      setDevTagline('');
+      setDevDesc('');
+    } catch {
+      showToast('Saved locally; verify connection for cloud push.');
     }
-    setEditingDevId(null);
-    setDevName('');
-    setDevTagline('');
-    setDevDesc('');
   };
 
   const startEditDev = (d: DevelopmentProject) => {
@@ -351,11 +451,26 @@ export const AdminPage: React.FC = () => {
   // Co-Ownership Submit
   const handleSaveCoOwnership = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingCoId) {
-      const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
-      if (existing) {
-        await updateCoOwnershipAsset({
-          ...existing,
+    try {
+      if (editingCoId) {
+        const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
+        if (existing) {
+          await updateCoOwnershipAsset({
+            ...existing,
+            title: coTitle,
+            location: coLocation,
+            totalValue: coTotalValue,
+            pricePerSlot: coPricePerSlot,
+            totalSlots: Number(coTotalSlots) || 20,
+            availableSlots: Number(coAvailableSlots) || 5,
+            projectedYield: coProjectedYield,
+            minimumHold: coMinimumHold,
+            image: coImage,
+          });
+          showToast(`Updated & pushed Co-Ownership Pool ${editingCoId} live!`);
+        }
+      } else {
+        await addCoOwnershipAsset({
           title: coTitle,
           location: coLocation,
           totalValue: coTotalValue,
@@ -363,34 +478,23 @@ export const AdminPage: React.FC = () => {
           totalSlots: Number(coTotalSlots) || 20,
           availableSlots: Number(coAvailableSlots) || 5,
           projectedYield: coProjectedYield,
+          appreciationTarget: '+32% in 24 Months',
           minimumHold: coMinimumHold,
+          status: 'Open for Subscription',
           image: coImage,
+          highlights: [
+            'Registered Co-Ownership Deed & Slot Certificate',
+            'Audited Rental Dividend Payouts',
+            'Managed 100% by Etosmania Property Management',
+          ],
         });
-        showToast(`Updated Co-Ownership Pool ${editingCoId}`);
+        showToast('Published & pushed new Co-Ownership Asset Pool live!');
       }
-    } else {
-      await addCoOwnershipAsset({
-        title: coTitle,
-        location: coLocation,
-        totalValue: coTotalValue,
-        pricePerSlot: coPricePerSlot,
-        totalSlots: Number(coTotalSlots) || 20,
-        availableSlots: Number(coAvailableSlots) || 5,
-        projectedYield: coProjectedYield,
-        appreciationTarget: '+32% in 24 Months',
-        minimumHold: coMinimumHold,
-        status: 'Open for Subscription',
-        image: coImage,
-        highlights: [
-          'Registered Co-Ownership Deed & Slot Certificate',
-          'Audited Rental Dividend Payouts',
-          'Managed 100% by Etosmania Property Management',
-        ],
-      });
-      showToast('Added new Co-Ownership Asset Pool!');
+      setEditingCoId(null);
+      setCoTitle('');
+    } catch {
+      showToast('Saved locally; verify connection for cloud push.');
     }
-    setEditingCoId(null);
-    setCoTitle('');
   };
 
   const startEditCo = (c: CoOwnershipAsset) => {
@@ -410,40 +514,44 @@ export const AdminPage: React.FC = () => {
   // Service Submit
   const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingServiceId) {
-      const existing = services.find((s) => s.id === editingServiceId);
-      if (existing) {
-        await updateService({
-          ...existing,
+    try {
+      if (editingServiceId) {
+        const existing = services.find((s) => s.id === editingServiceId);
+        if (existing) {
+          await updateService({
+            ...existing,
+            number: srvNumber,
+            title: srvTitle,
+            shortDesc: srvShortDesc,
+            description: srvDescription,
+            ctaText: srvCtaText,
+          });
+          showToast(`Updated & pushed Service Pillar: ${srvTitle} live!`);
+        }
+      } else {
+        await addService({
           number: srvNumber,
           title: srvTitle,
           shortDesc: srvShortDesc,
           description: srvDescription,
+          iconName: 'Compass',
+          deliverables: [
+            'Verified Documentation & Advisory',
+            'Dedicated Relationship Officer',
+            'Milestone Reporting',
+          ],
           ctaText: srvCtaText,
+          whatsappPrompt: `Hello Etosmania Global Properties, I would like to inquire about ${srvTitle}.`,
         });
-        showToast(`Updated Service Pillar: ${srvTitle}`);
+        showToast(`Published & pushed Service Pillar: ${srvTitle} live!`);
       }
-    } else {
-      await addService({
-        number: srvNumber,
-        title: srvTitle,
-        shortDesc: srvShortDesc,
-        description: srvDescription,
-        iconName: 'Compass',
-        deliverables: [
-          'Verified Documentation & Advisory',
-          'Dedicated Relationship Officer',
-          'Milestone Reporting',
-        ],
-        ctaText: srvCtaText,
-        whatsappPrompt: `Hello Etosmania Global Properties, I would like to inquire about ${srvTitle}.`,
-      });
-      showToast(`Added Service Pillar: ${srvTitle}`);
+      setEditingServiceId(null);
+      setSrvTitle('');
+      setSrvShortDesc('');
+      setSrvDescription('');
+    } catch {
+      showToast('Saved locally; verify connection for cloud push.');
     }
-    setEditingServiceId(null);
-    setSrvTitle('');
-    setSrvShortDesc('');
-    setSrvDescription('');
   };
 
   const startEditService = (s: ServiceItem) => {
@@ -458,8 +566,12 @@ export const AdminPage: React.FC = () => {
 
   const handleSaveSiteConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateSiteConfig(cmsConfig);
-    showToast('Saved Global Website & Hero Settings!');
+    try {
+      await updateSiteConfig(cmsConfig);
+      showToast('Pushed Global Website & Hero Settings live to all users!');
+    } catch {
+      showToast('Saved locally; verify connection for cloud push.');
+    }
   };
 
   if (!isAuthenticated) {
@@ -512,22 +624,41 @@ export const AdminPage: React.FC = () => {
       <div className="bg-[#07142B] text-white py-10 border-b-4 border-[#FACC15]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="text-xs font-mono-tech uppercase tracking-widest text-[#FACC15]">
-              Full-Website Content Management System
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-mono-tech uppercase tracking-widest text-[#FACC15]">
+                Full-Website Content Management System
+              </span>
+              {lastSyncedAt && (
+                <span className="text-[11px] font-mono-tech text-emerald-300 bg-emerald-950/80 border border-emerald-500/30 px-2.5 py-0.5 rounded">
+                  Live Cloud Sync: {lastSyncedAt}
+                </span>
+              )}
+            </div>
             <h1 className="font-serif-luxury text-3xl font-bold mt-1">
               Etosmania Global Properties CMS
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {statusBanner && (
               <span className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                {statusBanner}
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{statusBanner}</span>
               </span>
             )}
+
             <button
+              type="button"
+              onClick={handlePushAllLive}
+              disabled={isPushingLive}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#07142B] text-xs font-extrabold uppercase tracking-wider shadow-lg transition-all cursor-pointer disabled:opacity-60"
+            >
+              <CloudUpload className="w-4 h-4" />
+              <span>{isPushingLive ? 'Pushing Live...' : 'Push All Changes Live'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={resetDemoData}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
             >
@@ -539,6 +670,28 @@ export const AdminPage: React.FC = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        {/* Smart Image Orientation & Real-Time Cloud Sync Info Strip */}
+        <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600 shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#0A1D42] text-[#FACC15] flex items-center justify-center shrink-0">
+              <ImageIcon className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-bold text-[#07142B]">
+                Smart Image Framing Active (Housing • Portrait • Landscape)
+              </p>
+              <p className="text-slate-500">
+                Upload photos directly from your computer or phone. Portrait (vertical) photos are
+                automatically framed uncropped; Landscape &amp; Housing photos fit cards and heroes
+                seamlessly.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono-tech text-[11px] font-bold text-[#0A1D42]">
+            Domain: etosmaniaglobalproperties.online
+          </span>
+        </div>
+
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-4">
           {[
@@ -740,33 +893,35 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
 
-              {/* Multi-Source Photo Manager: File Upload, Camera Capture, or Image URL */}
+              {/* Multi-Source Photo Manager: Computer File Upload, Camera Capture, or Image URL */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <label className="block text-xs font-bold text-[#07142B]">
-                  Property Photos (Upload File, Take Camera Photo, or Paste Link)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#07142B]">
+                    Property Photos (Housing, Portrait &amp; Landscape Supported)
+                  </label>
+                  <span className="text-[10px] font-mono-tech text-[#0A1D42] font-bold">
+                    {propImages.length} Photo{propImages.length === 1 ? '' : 's'}
+                  </span>
+                </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {/* Hidden File Upload Input */}
+                  {/* Hidden Computer / Device Multi-File Upload Input */}
                   <input
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
+                    multiple
                     className="hidden"
-                    onChange={(e) =>
-                      handleFileOrCameraUpload(e, (url) =>
-                        setPropImages((prev) => [url, ...prev])
-                      )
-                    }
+                    onChange={handlePropertyFilesUpload}
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploadingImage}
-                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white border border-slate-200 hover:border-[#0A1D42] text-xs font-bold text-[#07142B] cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-xs font-bold text-[#FACC15] cursor-pointer shadow-xs"
                   >
-                    <Upload className="w-3.5 h-3.5 text-[#0A1D42]" />
-                    <span>{isUploadingImage ? 'Optimizing...' : 'Upload Photo'}</span>
+                    <Upload className="w-3.5 h-3.5 text-[#FACC15]" />
+                    <span>{isUploadingImage ? 'Uploading...' : 'Choose from Computer'}</span>
                   </button>
 
                   {/* Hidden Camera Capture Input */}
@@ -776,11 +931,7 @@ export const AdminPage: React.FC = () => {
                     accept="image/*"
                     capture="environment"
                     className="hidden"
-                    onChange={(e) =>
-                      handleFileOrCameraUpload(e, (url) =>
-                        setPropImages((prev) => [url, ...prev])
-                      )
-                    }
+                    onChange={handlePropertyFilesUpload}
                   />
                   <button
                     type="button"
@@ -801,7 +952,7 @@ export const AdminPage: React.FC = () => {
                       type="text"
                       value={newImageUrl}
                       onChange={(e) => setNewImageUrl(e.target.value)}
-                      placeholder="Or paste image URL (https://...)"
+                      placeholder="Or paste image URL (Google Drive, Unsplash, Web...)"
                       className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
                     />
                   </div>
@@ -814,36 +965,73 @@ export const AdminPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Thumbnails Preview */}
+                {/* Thumbnails Preview with Orientation Detection Badge */}
                 {propImages.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    {propImages.map((img, idx) => (
-                      <div
-                        key={idx}
-                        className="relative group aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-white"
-                      >
-                        <SafeImage
-                          src={img}
-                          alt={`Preview ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPropImages((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center opacity-90 hover:opacity-100"
-                          title="Remove photo"
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+                    {propImages.map((img, idx) => {
+                      const orient = detectedOrientations[img];
+                      return (
+                        <div
+                          key={`${idx}-${img.slice(0, 24)}`}
+                          className="relative group aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]"
                         >
-                          <X className="w-3 h-3" />
-                        </button>
-                        {idx === 0 && (
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-[#07142B]/85 text-[#FACC15] text-[9px] font-bold">
-                            Cover
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                          <SafeImage
+                            src={img}
+                            alt={`Preview ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                            onOrientationDetected={(info) => {
+                              setDetectedOrientations((prev) =>
+                                prev[img]?.category === info.category
+                                  ? prev
+                                  : {
+                                      ...prev,
+                                      [img]: {
+                                        category: info.category,
+                                        aspectLabel: info.aspectLabel,
+                                      },
+                                    }
+                              );
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPropImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center opacity-95 hover:opacity-100 cursor-pointer"
+                            title="Remove photo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+
+                          <div className="absolute bottom-1 left-1 right-1 z-20 flex items-center justify-between gap-1">
+                            {idx === 0 ? (
+                              <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#07142B] text-[9px] font-extrabold uppercase">
+                                Cover
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPropImages((prev) => {
+                                    const picked = prev[idx];
+                                    return [picked, ...prev.filter((_, i) => i !== idx)];
+                                  });
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-bold hover:bg-[#FACC15] hover:text-[#07142B] cursor-pointer"
+                              >
+                                Make Cover
+                              </button>
+                            )}
+                            {orient && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#07142B]/90 text-white text-[9px] font-mono-tech">
+                                {orient.category}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -861,11 +1049,14 @@ export const AdminPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2"
+                disabled={isPushingLive || isUploadingImage}
+                className="w-full py-3.5 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
                 <span>
-                  {editingPropertyId ? 'Save Property Changes' : 'Publish Property Listing'}
+                  {editingPropertyId
+                    ? 'Save & Push Property Changes Live'
+                    : 'Publish & Push Property Live'}
                 </span>
               </button>
             </form>
@@ -878,7 +1069,7 @@ export const AdminPage: React.FC = () => {
                   className="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-16 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                    <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
                       <SafeImage
                         src={p.images[0]}
                         alt={p.title}
@@ -905,7 +1096,7 @@ export const AdminPage: React.FC = () => {
                       className="px-3 py-2 rounded-xl text-xs font-bold text-[#0A1D42] bg-blue-50 hover:bg-blue-100 flex items-center gap-1 cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
+                      <span>Edit / Photo</span>
                     </button>
                     <button
                       onClick={() => deleteProperty(p.id)}
@@ -1050,9 +1241,9 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Photo URL or Upload
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Pool Image (Choose from Computer or Paste Link)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -1061,24 +1252,49 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setCoImage(e.target.value)}
                     className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <label className="px-3 py-2 rounded-xl bg-blue-50 text-[#0A1D42] text-xs font-bold cursor-pointer flex items-center gap-1">
+                  <label className="px-3.5 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload</span>
+                    <span>Upload File</span>
                     <input
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => handleFileOrCameraUpload(e, (url) => setCoImage(url))}
+                      onChange={(e) =>
+                        handleSingleFileUpload(e, async (url) => {
+                          setCoImage(url);
+                          if (editingCoId) {
+                            const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
+                            if (existing) {
+                              await updateCoOwnershipAsset({ ...existing, image: url });
+                              showToast(`Uploaded & pushed photo live to ${editingCoId}!`);
+                              return;
+                            }
+                          }
+                          showToast('Photo uploaded! Click Publish below to push live.');
+                        })
+                      }
                     />
                   </label>
                 </div>
+                {coImage && (
+                  <div className="aspect-[16/9] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]">
+                    <SafeImage
+                      src={coImage}
+                      alt="Co-ownership preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
 
               <button
                 type="submit"
+                disabled={isPushingLive}
                 className="w-full py-3.5 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer"
               >
-                {editingCoId ? 'Save Co-Ownership Changes' : 'Publish Co-Ownership Pool'}
+                {editingCoId
+                  ? 'Save & Push Co-Ownership Changes Live'
+                  : 'Publish & Push Co-Ownership Pool Live'}
               </button>
             </form>
 
@@ -1089,16 +1305,20 @@ export const AdminPage: React.FC = () => {
                   className="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-16 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0">
-                      <SafeImage src={c.image} alt={c.title} className="w-full h-full object-cover" />
+                    <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                      <SafeImage
+                        src={c.image}
+                        alt={c.title}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className="min-w-0">
                       <span className="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded bg-[#FACC15] text-[#07142B]">
-                        {c.id}
+                        {c.id} • {c.availableSlots}/{c.totalSlots} Slots
                       </span>
                       <h4 className="font-bold text-sm text-[#07142B] truncate mt-1">{c.title}</h4>
                       <p className="text-xs text-slate-500">
-                        {c.pricePerSlot} / Slot • {c.availableSlots} of {c.totalSlots} Open
+                        {c.pricePerSlot} per slot • {c.projectedYield}
                       </p>
                     </div>
                   </div>
@@ -1124,7 +1344,7 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* =====================================================================
-            TAB 3: ESTATE DEVELOPMENTS MANAGER
+            TAB 3: DEVELOPMENTS MANAGER
         ====================================================================== */}
         {activeTab === 'developments' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -1134,7 +1354,7 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-serif-luxury text-xl font-bold text-[#07142B]">
-                  {editingDevId ? `Edit Estate (${editingDevId})` : 'Add Estate Development'}
+                  {editingDevId ? `Edit Development (${editingDevId})` : 'Add Estate Development'}
                 </h3>
                 {editingDevId && (
                   <button
@@ -1233,9 +1453,9 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Hero Image (URL or Upload)
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Estate Image (Choose from Computer or Paste Link)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -1244,17 +1464,43 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setDevHeroImage(e.target.value)}
                     className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <label className="px-3 py-2 rounded-xl bg-blue-50 text-[#0A1D42] text-xs font-bold cursor-pointer flex items-center gap-1">
+                  <label className="px-3.5 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>Upload</span>
+                    <span>Upload File</span>
                     <input
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => handleFileOrCameraUpload(e, (url) => setDevHeroImage(url))}
+                      onChange={(e) =>
+                        handleSingleFileUpload(e, async (url) => {
+                          setDevHeroImage(url);
+                          if (editingDevId) {
+                            const existing = developments.find((d) => d.id === editingDevId);
+                            if (existing) {
+                              await updateDevelopment({
+                                ...existing,
+                                heroImage: url,
+                                gallery: [url, ...(existing.gallery?.slice(1) || [])],
+                              });
+                              showToast(`Uploaded & pushed photo live to ${editingDevId}!`);
+                              return;
+                            }
+                          }
+                          showToast('Photo uploaded! Click Publish below to push live.');
+                        })
+                      }
                     />
                   </label>
                 </div>
+                {devHeroImage && (
+                  <div className="aspect-[16/9] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]">
+                    <SafeImage
+                      src={devHeroImage}
+                      alt="Development preview"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1269,9 +1515,12 @@ export const AdminPage: React.FC = () => {
 
               <button
                 type="submit"
+                disabled={isPushingLive}
                 className="w-full py-3.5 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer"
               >
-                {editingDevId ? 'Save Development Changes' : 'Publish Development'}
+                {editingDevId
+                  ? 'Save & Push Development Changes Live'
+                  : 'Publish & Push Development Live'}
               </button>
             </form>
 
@@ -1282,7 +1531,7 @@ export const AdminPage: React.FC = () => {
                   className="bg-white rounded-2xl p-4 border border-slate-200 flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-16 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <div className="w-20 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
                       <SafeImage
                         src={d.heroImage}
                         alt={d.name}
@@ -1409,9 +1658,12 @@ export const AdminPage: React.FC = () => {
 
               <button
                 type="submit"
+                disabled={isPushingLive}
                 className="w-full py-3.5 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer"
               >
-                {editingServiceId ? 'Update Service Pillar' : 'Add Service Pillar'}
+                {editingServiceId
+                  ? 'Save & Push Service Pillar Live'
+                  : 'Add & Push Service Pillar Live'}
               </button>
             </form>
 
@@ -1450,7 +1702,7 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* =====================================================================
-            TAB 5: GLOBAL WEBSITE & HERO STYLE CMS
+            TAB 5: GLOBAL WEBSITE & HERO STYLE CMS (ADMIN-ONLY HERO SWITCHER)
         ====================================================================== */}
         {activeTab === 'cms' && (
           <form
@@ -1462,27 +1714,35 @@ export const AdminPage: React.FC = () => {
                 Hero Layout &amp; Global Website Content Editor
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                Switch between a Full-Bleed Architectural Image Hero and the Picture-in-Picture
-                Split Hero, or customize your headlines, Mission, Vision, and office details.
+                Control the landing page Hero Style (Full-Image Hero is the default for deployment;
+                the switcher has been removed from the public frontend and kept strictly here in
+                the Admin Panel).
               </p>
             </div>
 
-            {/* Hero Layout Mode Selector */}
+            {/* Hero Layout Mode Selector (Admin-Only) */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
-                Landing Page Hero Style
+                Landing Page Hero Style (Admin Control Only)
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setCmsConfig({ ...cmsConfig, heroStyle: 'full-bleed' })}
+                  onClick={async () => {
+                    const next = { ...cmsConfig, heroStyle: 'full-bleed' as const };
+                    setCmsConfig(next);
+                    await updateSiteConfig(next);
+                    showToast('Switched to Full-Image Hero & pushed live!');
+                  }}
                   className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                     cmsConfig.heroStyle === 'full-bleed'
                       ? 'bg-[#0A1D42] text-white border-[#0A1D42] shadow-md'
                       : 'bg-slate-50 text-[#07142B] border-slate-200'
                   }`}
                 >
-                  <p className="font-bold text-sm">Full-Bleed Image Hero (Words on Image)</p>
+                  <p className="font-bold text-sm">
+                    Full-Image Hero (Default for Deployment)
+                  </p>
                   <p
                     className={`text-xs mt-1 ${
                       cmsConfig.heroStyle === 'full-bleed'
@@ -1496,7 +1756,12 @@ export const AdminPage: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => setCmsConfig({ ...cmsConfig, heroStyle: 'split' })}
+                  onClick={async () => {
+                    const next = { ...cmsConfig, heroStyle: 'split' as const };
+                    setCmsConfig(next);
+                    await updateSiteConfig(next);
+                    showToast('Switched to Split Hero & pushed live!');
+                  }}
                   className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                     cmsConfig.heroStyle === 'split'
                       ? 'bg-[#0A1D42] text-white border-[#0A1D42] shadow-md'
@@ -1564,9 +1829,9 @@ export const AdminPage: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Hero Primary Image (Upload, Camera, or Link)
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Hero Primary Image (Choose from Computer or Paste Link)
               </label>
               <div className="flex gap-2">
                 <input
@@ -1575,21 +1840,34 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setCmsConfig({ ...cmsConfig, heroImage: e.target.value })}
                   className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
                 />
-                <label className="px-3.5 py-2 rounded-xl bg-blue-50 text-[#0A1D42] text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                <label className="px-3.5 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Upload</span>
+                  <span>Choose from Computer</span>
                   <input
                     type="file"
                     accept="image/*"
                     className="hidden"
                     onChange={(e) =>
-                      handleFileOrCameraUpload(e, (url) =>
-                        setCmsConfig({ ...cmsConfig, heroImage: url })
-                      )
+                      handleSingleFileUpload(e, async (url) => {
+                        const next = { ...cmsConfig, heroImage: url };
+                        setCmsConfig(next);
+                        await updateSiteConfig(next);
+                        showToast('Hero image uploaded & pushed live to website!');
+                      })
                     }
                   />
                 </label>
               </div>
+              {cmsConfig.heroImage && (
+                <div className="aspect-[16/9] rounded-2xl overflow-hidden border border-slate-200 bg-[#07142B]">
+                  <SafeImage
+                    src={cmsConfig.heroImage}
+                    alt="Hero background preview"
+                    fitMode="cover"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1648,10 +1926,11 @@ export const AdminPage: React.FC = () => {
 
             <button
               type="submit"
-              className="py-3.5 px-6 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer flex items-center gap-2"
+              disabled={isPushingLive}
+              className="py-3.5 px-6 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-[#FACC15] font-bold text-xs uppercase tracking-wider cursor-pointer flex items-center gap-2 shadow-md"
             >
               <Save className="w-4 h-4" />
-              <span>Save Global Website Settings</span>
+              <span>Save &amp; Push Global Website Settings Live</span>
             </button>
           </form>
         )}

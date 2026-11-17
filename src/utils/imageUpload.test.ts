@@ -4,6 +4,7 @@ import {
   normalizeExternalImageUrl,
   buildProxyFallbackImageUrl,
   detectImageSourceType,
+  classifyImageOrientation,
 } from './imageUpload';
 
 test('normalizeExternalImageUrl converts Google Drive share URLs into direct fast-loading image URLs', () => {
@@ -59,4 +60,10 @@ test('detectImageSourceType identifies Google Drive, Pinterest, and Device uploa
     detectImageSourceType('https://i.pinimg.com/736x/ab/cd/ef.jpg'),
     'Pinterest Image'
   );
+});
+
+test('classifyImageOrientation accurately distinguishes Portrait, Landscape, and Housing images', () => {
+  assert.equal(classifyImageOrientation(900, 1200).category, 'Portrait');
+  assert.equal(classifyImageOrientation(1920, 1080).category, 'Landscape');
+  assert.equal(classifyImageOrientation(1200, 900).category, 'Housing');
 });

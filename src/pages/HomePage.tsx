@@ -18,8 +18,6 @@ import {
   Calendar,
   ChevronRight,
   ChevronDown,
-  Layers,
-  Image as ImageIcon,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import {
@@ -50,7 +48,6 @@ export const HomePage: React.FC = () => {
     services,
     coOwnershipAssets,
     siteConfig,
-    updateSiteConfig,
     openInspectionModal,
   } = useData();
   const navigate = useNavigate();
@@ -77,11 +74,6 @@ export const HomePage: React.FC = () => {
     navigate(`/properties?${params.toString()}`);
   };
 
-  const toggleHeroStyle = () => {
-    const nextStyle = siteConfig.heroStyle === 'full-bleed' ? 'split' : 'full-bleed';
-    updateSiteConfig({ ...siteConfig, heroStyle: nextStyle });
-  };
-
   const featuredProperties = properties.filter((p) => p.featured).slice(0, 6);
   const activeService = services[activeServiceIndex] || services[0];
   const isFullBleed = siteConfig.heroStyle !== 'split';
@@ -89,19 +81,20 @@ export const HomePage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       {/* =====================================================================
-          1. HERO SECTION — SUPPORTS FULL-BLEED IMAGE OR SPLIT PICTURE-IN-PICTURE
+          1. HERO SECTION — FULL-IMAGE HERO BY DEFAULT (ADMIN CONFIGURABLE)
       ====================================================================== */}
-      <section className="relative bg-[#07142B] text-white overflow-hidden pt-8 pb-20 lg:py-24 border-b-4 border-[#FACC15]">
+      <section className="relative bg-[#07142B] text-white overflow-hidden pt-10 pb-20 lg:py-24 border-b-4 border-[#FACC15]">
         {isFullBleed ? (
           /* Full-Bleed Architectural Hero Backdrop */
           <div className="absolute inset-0 z-0">
             <SafeImage
               src={siteConfig.heroImage}
               alt="Etosmania Global Properties Luxury Residence"
+              fitMode="cover"
               className="w-full h-full object-cover object-center scale-105 transition-transform duration-1000"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#07142B]/95 via-[#0A1D42]/85 to-[#07142B]/70" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#07142B] via-transparent to-[#07142B]/50" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#07142B]/95 via-[#0A1D42]/85 to-[#07142B]/65" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#07142B] via-transparent to-[#07142B]/45" />
           </div>
         ) : (
           <>
@@ -111,31 +104,12 @@ export const HomePage: React.FC = () => {
         )}
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {/* Top Hero Mode Switcher Pill */}
+          {/* Top Hero Badge */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#FACC15] text-[#07142B] font-extrabold text-[11px] uppercase tracking-[0.2em] shadow-md">
               <Sparkles className="w-3.5 h-3.5 text-[#07142B]" />
               <span>{siteConfig.heroBadge || 'Real Estate Gold • Lagos, Nigeria'}</span>
             </div>
-
-            <button
-              type="button"
-              onClick={toggleHeroStyle}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-[#FACC15]/40 text-[11px] font-mono-tech text-[#FACC15] backdrop-blur-md transition-all cursor-pointer"
-              title="Switch between Full-Bleed Hero and Picture-in-Picture Split View"
-            >
-              {isFullBleed ? (
-                <>
-                  <Layers className="w-3.5 h-3.5 text-[#FACC15]" />
-                  <span>Switch to Split Hero</span>
-                </>
-              ) : (
-                <>
-                  <ImageIcon className="w-3.5 h-3.5 text-[#FACC15]" />
-                  <span>Switch to Full-Image Hero</span>
-                </>
-              )}
-            </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
@@ -352,7 +326,7 @@ export const HomePage: React.FC = () => {
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-sm font-medium focus:outline-none focus:border-[#0A1D42]"
                   >
                     <option value="All">All Lagos Corridors</option>
-                    <option value="Ajah">Ajah / Thomas Estate</option>
+                    <option value="Ajah">Ajah (Lekki–Ajah Axis)</option>
                     <option value="Lekki">Lekki Phase 1 &amp; Chevron</option>
                     <option value="Egbeda">Egbeda (Mainland Prime)</option>
                     <option value="Akowonjo">Akowonjo (Shasha–Dopemu Axis)</option>
@@ -389,7 +363,7 @@ export const HomePage: React.FC = () => {
             <SectionHeading
               subtitle="Island & Mainland Coverage"
               title="Strategic Lagos Real Estate Corridors."
-              description="From our headquarters in Thomas Estate, Ajah to high-demand residential and commercial hubs in Egbeda, Akowonjo, Agbara, and Lekki."
+              description="Spanning high-demand residential, commercial, and land banking hubs across Ajah, Lekki, Egbeda, Akowonjo, Agbara, and Ibeju-Lekki."
             />
             <Link
               to="/properties"

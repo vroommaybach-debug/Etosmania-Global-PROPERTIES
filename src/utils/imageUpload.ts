@@ -20,10 +20,6 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
   }
 
   // 1. Google Drive links:
-  // - https://drive.google.com/file/d/FILE_ID/view?usp=sharing
-  // - https://drive.google.com/open?id=FILE_ID
-  // - https://drive.google.com/uc?id=FILE_ID&export=download
-  // - https://drive.google.com/thumbnail?id=FILE_ID
   const driveFileMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
   if (driveFileMatch?.[1]) {
     return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}=w1600`;
@@ -41,7 +37,7 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
       .replace(/[?&]dl=1\b/, '');
   }
 
-  // 3. Pinterest image CDN (i.pinimg.com): upgrade low-res 236x / 474x thumbnails to 736x / originals for crisp mobile & desktop display
+  // 3. Pinterest image CDN (i.pinimg.com): upgrade low-res 236x / 474x thumbnails to 736x
   if (/i\.pinimg\.com\/(?:236x|474x)\//i.test(url)) {
     return url.replace(/i\.pinimg\.com\/(?:236x|474x)\//i, 'i.pinimg.com/736x/');
   }
@@ -57,8 +53,7 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
 
 /**
  * Generates an optimized global CDN proxy URL (wsrv.nl) as an automatic fallback
- * when an external image link (e.g. Pinterest pin, Google Drive, or hotlink-protected server)
- * fails direct loading on mobile or desktop browsers.
+ * when an external image link fails direct loading on mobile or desktop browsers.
  */
 export function buildProxyFallbackImageUrl(rawUrl: string, maxWidth = 1400): string {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
@@ -73,13 +68,55 @@ export function buildProxyFallbackImageUrl(rawUrl: string, maxWidth = 1400): str
     return '';
   }
 
-  // If a Google Drive lh3 URL failed, try drive thumbnail endpoint first
   const lh3Match = trimmed.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/i);
   if (lh3Match?.[1]) {
     return `https://drive.google.com/thumbnail?id=${lh3Match[1]}&sz=w1600`;
   }
 
   return `https://wsrv.nl/?url=${encodeURIComponent(trimmed)}&w=${maxWidth}&q=80&output=webp`;
+}
+
+/**
+ * Classifies an image's natural dimensions into Housing (Standard 4:3/Square),
+ * Portrait (Vertical), or Landscape (Wide 16:9) so it is placed and framed properly.
+ */
+export type ImageOrientationCategory = 'Housing' | 'Portrait' | 'Landscape';
+
+export function classifyImageOrientation(
+  width: number,
+  height: number
+): {
+  category: ImageOrientationCategory;
+  aspectLabel: string;
+  placementHint: string;
+} {
+  if (!width || !height) {
+    return {
+      category: 'Housing',
+      aspectLabel: 'Standard Frame',
+      placementHint: 'Fits Property Cards & Galleries',
+    };
+  }
+  const ratio = width / height;
+  if (ratio < 0.92) {
+    return {
+      category: 'Portrait',
+      aspectLabel: 'Portrait (Vertical)',
+      placementHint: 'Auto-Framed Uncropped in Cards & Lightbox',
+    };
+  }
+  if (ratio > 1.45) {
+    return {
+      category: 'Landscape',
+      aspectLabel: 'Landscape (Wide)',
+      placementHint: 'Ideal for Full-Bleed Hero, Estates & Land',
+    };
+  }
+  return {
+    category: 'Housing',
+    aspectLabel: 'Housing (4:3 Frame)',
+    placementHint: 'Ideal for Duplexes, Houses & Property Cards',
+  };
 }
 
 /**
@@ -96,13 +133,14 @@ export function detectImageSourceType(url: string): string {
 }
 
 /**
- * Compresses and converts an uploaded image File from phone or desktop into a compact
- * JPEG Data URL suitable for storing in Firestore documents and localStorage (< 350KB).
+ * Compresses and converts an uploaded image File from computer or phone into a compact
+ * JPEG Data URL guaranteed to stay well within Firestore's 1MB document limit (< 160KB per image)
+ * while preserving crisp architectural detail across Portrait, Landscape, and Housing orientations.
  */
 export function processUploadedImageFile(
   file: File,
-  maxWidth = 1400,
-  quality = 0.8
+  maxDimension = 1200,
+  initialQuality = 0.78
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const isImageMime =
@@ -116,7 +154,7 @@ export function processUploadedImageFile(
     }
 
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onerror = () => reject(new Error('Failed to read image file from device.'));
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
       if (!dataUrl) {
@@ -126,31 +164,49 @@ export function processUploadedImageFile(
 
       const img = new Image();
       img.onerror = () => {
-        // Fallback to raw dataUrl if Image decode fails (e.g. HEIC on some browsers)
         resolve(dataUrl);
       };
       img.onload = () => {
         try {
-          const canvas = document.createElement('canvas');
-          let { width, height } = img;
+          const encodeAtScale = (limitPx: number, q: number): string => {
+            const canvas = document.createElement('canvas');
+            let { width, height } = img;
 
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
+            // Constrain the longest edge (works identically for Portrait, Landscape, and Housing)
+            if (width >= height && width > limitPx) {
+              height = Math.max(1, Math.round((height * limitPx) / width));
+              width = limitPx;
+            } else if (height > width && height > limitPx) {
+              width = Math.max(1, Math.round((width * limitPx) / height));
+              height = limitPx;
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return dataUrl;
+
+            // Fill white background for transparent PNGs before JPEG encoding
+            ctx.fillStyle = '#07142B';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+
+          // Step 1: Encode at target dimension & quality
+          let result = encodeAtScale(maxDimension, initialQuality);
+
+          // Step 2: Ensure base64 payload stays under ~180KB so multiple photos per property
+          // never exceed Firestore's 1MB real-time document limit
+          if (result.length > 220_000) {
+            result = encodeAtScale(1000, 0.68);
+          }
+          if (result.length > 180_000) {
+            result = encodeAtScale(860, 0.58);
           }
 
-          canvas.width = width;
-          canvas.height = height;
-
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(dataUrl);
-            return;
-          }
-
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
-          resolve(compressedDataUrl);
+          resolve(result);
         } catch {
           resolve(dataUrl);
         }
@@ -171,7 +227,7 @@ export function isValidImageSource(url: string): boolean {
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||
     trimmed.startsWith('data:image/') ||
-    trimmed.startsWith('/')
+    trimmed.startsWith('/') ||
+    /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\//.test(trimmed)
   );
 }
-

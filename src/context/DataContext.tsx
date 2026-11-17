@@ -86,6 +86,8 @@ interface DataContextType {
   siteConfig: SiteConfig;
   bookings: InspectionBooking[];
   inquiries: ContactInquiry[];
+  lastSyncedAt: string | null;
+  isPushingLive: boolean;
   addProperty: (property: Omit<Property, 'id' | 'createdAt' | 'slug'>) => Promise<void>;
   updateProperty: (property: Property) => Promise<void>;
   deleteProperty: (id: string) => Promise<void>;
@@ -99,6 +101,7 @@ interface DataContextType {
   updateCoOwnershipAsset: (asset: CoOwnershipAsset) => Promise<void>;
   deleteCoOwnershipAsset: (id: string) => Promise<void>;
   updateSiteConfig: (config: SiteConfig) => Promise<void>;
+  pushAllToLive: () => Promise<boolean>;
   addBooking: (booking: Omit<InspectionBooking, 'id' | 'createdAt' | 'status'>) => Promise<void>;
   updateBookingStatus: (id: string, status: InspectionBooking['status']) => Promise<void>;
   addInquiry: (inquiry: Omit<ContactInquiry, 'id' | 'createdAt'>) => Promise<void>;
@@ -114,18 +117,49 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 const STORAGE_KEYS = {
-  PROPERTIES: 'etosmania_global_properties_v3',
-  DEVELOPMENTS: 'etosmania_global_developments_v3',
-  SERVICES: 'etosmania_global_services_v3',
-  CO_OWNERSHIP: 'etosmania_global_coownership_v3',
-  SITE_CONFIG: 'etosmania_global_site_config_v3',
-  BOOKINGS: 'etosmania_global_bookings_v3',
-  INQUIRIES: 'etosmania_global_inquiries_v3',
+  PROPERTIES: 'etosmania_global_properties_v4',
+  DEVELOPMENTS: 'etosmania_global_developments_v4',
+  SERVICES: 'etosmania_global_services_v4',
+  CO_OWNERSHIP: 'etosmania_global_coownership_v4',
+  SITE_CONFIG: 'etosmania_global_site_config_v4',
+  BOOKINGS: 'etosmania_global_bookings_v4',
+  INQUIRIES: 'etosmania_global_inquiries_v4',
 };
 
 const REQUIRED_CORRIDOR_PROPERTY_IDS = ['EGP-109', 'EGP-110', 'EGP-111'];
 const REQUIRED_DEVELOPMENT_IDS = ['DEV-04'];
 const REQUIRED_COOWNERSHIP_IDS = ['EGP-CO-05'];
+
+function cleanCorridorText(text: string): string {
+  if (!text) return text;
+  return text
+    .replace(/Thomas Estate Corridor,\s*/gi, '')
+    .replace(/Thomas Estate Axis,\s*/gi, 'Lekki–Ajah Corridor, ')
+    .replace(/in Thomas Estate Axis/gi, 'in Ajah, Lekki')
+    .replace(/^Thomas Estate,\s*Ajah/gi, 'Ajah');
+}
+
+function sanitizePropertyCorridor(p: Property): Property {
+  return {
+    ...p,
+    location: cleanCorridorText(p.location),
+  };
+}
+
+function sanitizeDevelopmentCorridor(d: DevelopmentProject): DevelopmentProject {
+  return {
+    ...d,
+    tagline: cleanCorridorText(d.tagline),
+    location: cleanCorridorText(d.location),
+  };
+}
+
+function sanitizeCoOwnershipCorridor(c: CoOwnershipAsset): CoOwnershipAsset {
+  return {
+    ...c,
+    location: cleanCorridorText(c.location),
+  };
+}
 
 function mergeMissingSeedItems<T extends { id: string }>(
   loadedItems: T[],
@@ -150,9 +184,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.PROPERTIES);
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = JSON.parse(saved) as Property[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const { merged } = mergeMissingSeedItems(parsed, INITIAL_PROPERTIES, REQUIRED_CORRIDOR_PROPERTY_IDS);
+          const sanitized = parsed.map(sanitizePropertyCorridor);
+          const { merged } = mergeMissingSeedItems(
+            sanitized,
+            INITIAL_PROPERTIES,
+            REQUIRED_CORRIDOR_PROPERTY_IDS
+          );
           return merged;
         }
       }
@@ -166,9 +205,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.DEVELOPMENTS);
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = JSON.parse(saved) as DevelopmentProject[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const { merged } = mergeMissingSeedItems(parsed, INITIAL_DEVELOPMENTS, REQUIRED_DEVELOPMENT_IDS);
+          const sanitized = parsed.map(sanitizeDevelopmentCorridor);
+          const { merged } = mergeMissingSeedItems(
+            sanitized,
+            INITIAL_DEVELOPMENTS,
+            REQUIRED_DEVELOPMENT_IDS
+          );
           return merged;
         }
       }
@@ -195,9 +239,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.CO_OWNERSHIP);
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = JSON.parse(saved) as CoOwnershipAsset[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const { merged } = mergeMissingSeedItems(parsed, CO_OWNERSHIP_ASSETS, REQUIRED_COOWNERSHIP_IDS);
+          const sanitized = parsed.map(sanitizeCoOwnershipCorridor);
+          const { merged } = mergeMissingSeedItems(
+            sanitized,
+            CO_OWNERSHIP_ASSETS,
+            REQUIRED_COOWNERSHIP_IDS
+          );
           return merged;
         }
       }
@@ -211,7 +260,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.SITE_CONFIG);
       if (saved) {
-        return { ...DEFAULT_SITE_CONFIG, ...JSON.parse(saved) };
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_SITE_CONFIG,
+          ...parsed,
+          heroStyle: parsed.heroStyle || 'full-bleed',
+        };
       }
     } catch (e) {
       console.error('Error loading site config from localStorage', e);
@@ -239,6 +293,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isPushingLive, setIsPushingLive] = useState<boolean>(false);
+
   const [user, setUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
 
@@ -248,11 +305,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     title?: string;
   } | null>(null);
 
+  const markSyncedNow = () => {
+    setLastSyncedAt(
+      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    );
+  };
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.PROPERTIES, JSON.stringify(properties));
     } catch (e) {
-      console.error(e);
+      console.warn('Local cache quota notice for properties:', e);
     }
   }, [properties]);
 
@@ -260,7 +323,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.DEVELOPMENTS, JSON.stringify(developments));
     } catch (e) {
-      console.error(e);
+      console.warn('Local cache quota notice for developments:', e);
     }
   }, [developments]);
 
@@ -268,7 +331,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(services));
     } catch (e) {
-      console.error(e);
+      console.warn('Local cache quota notice for services:', e);
     }
   }, [services]);
 
@@ -276,7 +339,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.CO_OWNERSHIP, JSON.stringify(coOwnershipAssets));
     } catch (e) {
-      console.error(e);
+      console.warn('Local cache quota notice for coOwnership:', e);
     }
   }, [coOwnershipAssets]);
 
@@ -284,7 +347,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.SITE_CONFIG, JSON.stringify(siteConfig));
     } catch (e) {
-      console.error(e);
+      console.warn('Local cache quota notice for siteConfig:', e);
     }
   }, [siteConfig]);
 
@@ -292,7 +355,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.BOOKINGS, JSON.stringify(bookings));
     } catch (e) {
-      console.error(e);
+      console.warn(e);
     }
   }, [bookings]);
 
@@ -300,7 +363,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.setItem(STORAGE_KEYS.INQUIRIES, JSON.stringify(inquiries));
     } catch (e) {
-      console.error(e);
+      console.warn(e);
     }
   }, [inquiries]);
 
@@ -324,11 +387,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               batch.set(docRef, prop);
             });
             await batch.commit();
+            markSyncedNow();
           } catch (error) {
             console.warn('Initial properties seed skipped:', error);
           }
         } else {
-          const props = snapshot.docs.map((d) => d.data() as Property);
+          const props = snapshot.docs.map((d) => sanitizePropertyCorridor(d.data() as Property));
           const { merged, missingToPersist } = mergeMissingSeedItems(
             props,
             INITIAL_PROPERTIES,
@@ -347,6 +411,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
           setProperties(merged);
+          markSyncedNow();
         }
       },
       (error) => {
@@ -369,7 +434,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             console.warn('Initial developments seed skipped:', error);
           }
         } else {
-          const devs = snapshot.docs.map((d) => d.data() as DevelopmentProject);
+          const devs = snapshot.docs.map((d) =>
+            sanitizeDevelopmentCorridor(d.data() as DevelopmentProject)
+          );
           const { merged, missingToPersist } = mergeMissingSeedItems(
             devs,
             INITIAL_DEVELOPMENTS,
@@ -387,6 +454,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
           setDevelopments(merged);
+          markSyncedNow();
         }
       },
       (error) => {
@@ -396,11 +464,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubServices = onSnapshot(
       collection(db, 'servicesCatalog'),
-      (snapshot) => {
-        if (!snapshot.empty) {
+      async (snapshot) => {
+        if (snapshot.empty) {
+          try {
+            const batch = writeBatch(db);
+            CORE_SERVICES.forEach((srv) => {
+              batch.set(doc(db, 'servicesCatalog', srv.id), srv);
+            });
+            await batch.commit();
+          } catch (error) {
+            console.warn('Initial services seed skipped:', error);
+          }
+        } else {
           const loaded = snapshot.docs.map((d) => d.data() as ServiceItem);
           loaded.sort((a, b) => a.number.localeCompare(b.number));
           setServices(loaded);
+          markSyncedNow();
         }
       },
       () => {}
@@ -408,15 +487,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubCoOwnership = onSnapshot(
       collection(db, 'coOwnershipCatalog'),
-      (snapshot) => {
-        if (!snapshot.empty) {
-          const loaded = snapshot.docs.map((d) => d.data() as CoOwnershipAsset);
-          const { merged } = mergeMissingSeedItems(
+      async (snapshot) => {
+        if (snapshot.empty) {
+          try {
+            const batch = writeBatch(db);
+            CO_OWNERSHIP_ASSETS.forEach((asset) => {
+              batch.set(doc(db, 'coOwnershipCatalog', asset.id), asset);
+            });
+            await batch.commit();
+          } catch (error) {
+            console.warn('Initial co-ownership seed skipped:', error);
+          }
+        } else {
+          const loaded = snapshot.docs.map((d) =>
+            sanitizeCoOwnershipCorridor(d.data() as CoOwnershipAsset)
+          );
+          const { merged, missingToPersist } = mergeMissingSeedItems(
             loaded,
             CO_OWNERSHIP_ASSETS,
             REQUIRED_COOWNERSHIP_IDS
           );
+          if (missingToPersist.length > 0) {
+            try {
+              const batch = writeBatch(db);
+              missingToPersist.forEach((asset) => {
+                batch.set(doc(db, 'coOwnershipCatalog', asset.id), asset);
+              });
+              await batch.commit();
+            } catch (e) {
+              console.warn('Syncing co-ownership seed items skipped:', e);
+            }
+          }
           setCoOwnershipAssets(merged);
+          markSyncedNow();
         }
       },
       () => {}
@@ -424,9 +527,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubSiteConfig = onSnapshot(
       doc(db, 'siteSettings', 'main'),
-      (docSnap) => {
+      async (docSnap) => {
         if (docSnap.exists()) {
-          setSiteConfig({ ...DEFAULT_SITE_CONFIG, ...(docSnap.data() as SiteConfig) });
+          const remoteData = docSnap.data() as Partial<SiteConfig> & {
+            adminSetHeroStyle?: boolean;
+          };
+          setSiteConfig({
+            ...DEFAULT_SITE_CONFIG,
+            ...remoteData,
+            heroStyle: remoteData.adminSetHeroStyle ? remoteData.heroStyle || 'full-bleed' : 'full-bleed',
+          });
+          markSyncedNow();
+        } else {
+          try {
+            await setDoc(doc(db, 'siteSettings', 'main'), {
+              ...DEFAULT_SITE_CONFIG,
+              heroStyle: 'full-bleed',
+              adminSetHeroStyle: true,
+            });
+          } catch (error) {
+            console.warn('Initial siteSettings seed skipped:', error);
+          }
         }
       },
       () => {}
@@ -471,27 +592,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const id = `EGP-${Math.floor(100 + Math.random() * 900)}`;
     const slug = newProp.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const createdAt = new Date().toISOString().split('T')[0];
-    const property: Property = { ...newProp, id, slug, createdAt };
+    const property: Property = sanitizePropertyCorridor({ ...newProp, id, slug, createdAt });
 
     setProperties((prev) => [property, ...prev]);
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'properties', id), property);
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `properties/${id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
   const updateProperty = async (updatedProperty: Property) => {
     const slug = updatedProperty.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const propWithSlug: Property = { ...updatedProperty, slug };
+    const propWithSlug: Property = sanitizePropertyCorridor({ ...updatedProperty, slug });
 
     setProperties((prev) => prev.map((p) => (p.id === propWithSlug.id ? propWithSlug : p)));
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'properties', propWithSlug.id), propWithSlug);
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `properties/${propWithSlug.id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -499,31 +630,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProperties((prev) => prev.filter((p) => p.id !== id));
 
     try {
+      setIsPushingLive(true);
       await deleteDoc(doc(db, 'properties', id));
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `properties/${id}`);
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
   const addDevelopment = async (newDev: Omit<DevelopmentProject, 'id'>) => {
     const id = `DEV-${Math.floor(10 + Math.random() * 90)}`;
-    const development: DevelopmentProject = { ...newDev, id };
+    const development: DevelopmentProject = sanitizeDevelopmentCorridor({ ...newDev, id });
     setDevelopments((prev) => [development, ...prev]);
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'developments', id), development);
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `developments/${id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
   const updateDevelopment = async (updatedDev: DevelopmentProject) => {
-    setDevelopments((prev) => prev.map((d) => (d.id === updatedDev.id ? updatedDev : d)));
+    const cleanDev = sanitizeDevelopmentCorridor(updatedDev);
+    setDevelopments((prev) => prev.map((d) => (d.id === cleanDev.id ? cleanDev : d)));
 
     try {
-      await setDoc(doc(db, 'developments', updatedDev.id), updatedDev);
+      setIsPushingLive(true);
+      await setDoc(doc(db, 'developments', cleanDev.id), cleanDev);
+      markSyncedNow();
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `developments/${updatedDev.id}`);
+      handleFirestoreError(error, OperationType.UPDATE, `developments/${cleanDev.id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -531,9 +677,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDevelopments((prev) => prev.filter((d) => d.id !== id));
 
     try {
+      setIsPushingLive(true);
       await deleteDoc(doc(db, 'developments', id));
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `developments/${id}`);
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -543,9 +693,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setServices((prev) => [...prev, service]);
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'servicesCatalog', id), service);
+      markSyncedNow();
     } catch (error) {
-      console.warn('Saved service locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.CREATE, `servicesCatalog/${id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -553,9 +708,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setServices((prev) => prev.map((s) => (s.id === updatedService.id ? updatedService : s)));
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'servicesCatalog', updatedService.id), updatedService);
+      markSyncedNow();
     } catch (error) {
-      console.warn('Updated service locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.UPDATE, `servicesCatalog/${updatedService.id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -563,31 +723,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setServices((prev) => prev.filter((s) => s.id !== id));
 
     try {
+      setIsPushingLive(true);
       await deleteDoc(doc(db, 'servicesCatalog', id));
+      markSyncedNow();
     } catch (error) {
-      console.warn('Deleted service locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.DELETE, `servicesCatalog/${id}`);
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
   const addCoOwnershipAsset = async (newAsset: Omit<CoOwnershipAsset, 'id'>) => {
     const id = `EGP-CO-${Math.floor(10 + Math.random() * 90)}`;
-    const asset: CoOwnershipAsset = { ...newAsset, id };
+    const asset: CoOwnershipAsset = sanitizeCoOwnershipCorridor({ ...newAsset, id });
     setCoOwnershipAssets((prev) => [asset, ...prev]);
 
     try {
+      setIsPushingLive(true);
       await setDoc(doc(db, 'coOwnershipCatalog', id), asset);
+      markSyncedNow();
     } catch (error) {
-      console.warn('Saved co-ownership asset locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.CREATE, `coOwnershipCatalog/${id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
   const updateCoOwnershipAsset = async (updatedAsset: CoOwnershipAsset) => {
-    setCoOwnershipAssets((prev) => prev.map((a) => (a.id === updatedAsset.id ? updatedAsset : a)));
+    const cleanAsset = sanitizeCoOwnershipCorridor(updatedAsset);
+    setCoOwnershipAssets((prev) => prev.map((a) => (a.id === cleanAsset.id ? cleanAsset : a)));
 
     try {
-      await setDoc(doc(db, 'coOwnershipCatalog', updatedAsset.id), updatedAsset);
+      setIsPushingLive(true);
+      await setDoc(doc(db, 'coOwnershipCatalog', cleanAsset.id), cleanAsset);
+      markSyncedNow();
     } catch (error) {
-      console.warn('Updated co-ownership asset locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.UPDATE, `coOwnershipCatalog/${cleanAsset.id}`);
+      throw error;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -595,9 +770,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCoOwnershipAssets((prev) => prev.filter((a) => a.id !== id));
 
     try {
+      setIsPushingLive(true);
       await deleteDoc(doc(db, 'coOwnershipCatalog', id));
+      markSyncedNow();
     } catch (error) {
-      console.warn('Deleted co-ownership asset locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.DELETE, `coOwnershipCatalog/${id}`);
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -605,9 +784,56 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSiteConfig(newConfig);
 
     try {
-      await setDoc(doc(db, 'siteSettings', 'main'), newConfig);
+      setIsPushingLive(true);
+      await setDoc(doc(db, 'siteSettings', 'main'), {
+        ...newConfig,
+        adminSetHeroStyle: true,
+        updatedAt: new Date().toISOString(),
+      });
+      markSyncedNow();
     } catch (error) {
-      console.warn('Saved siteConfig locally; Firestore sync skipped or restricted:', error);
+      handleFirestoreError(error, OperationType.UPDATE, 'siteSettings/main');
+      throw error;
+    } finally {
+      setIsPushingLive(false);
+    }
+  };
+
+  const pushAllToLive = async (): Promise<boolean> => {
+    setIsPushingLive(true);
+    try {
+      const batch = writeBatch(db);
+
+      properties.forEach((prop) => {
+        batch.set(doc(db, 'properties', prop.id), sanitizePropertyCorridor(prop));
+      });
+
+      developments.forEach((dev) => {
+        batch.set(doc(db, 'developments', dev.id), sanitizeDevelopmentCorridor(dev));
+      });
+
+      coOwnershipAssets.forEach((asset) => {
+        batch.set(doc(db, 'coOwnershipCatalog', asset.id), sanitizeCoOwnershipCorridor(asset));
+      });
+
+      services.forEach((srv) => {
+        batch.set(doc(db, 'servicesCatalog', srv.id), srv);
+      });
+
+      batch.set(doc(db, 'siteSettings', 'main'), {
+        ...siteConfig,
+        adminSetHeroStyle: true,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await batch.commit();
+      markSyncedNow();
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'pushAllToLive');
+      return false;
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -668,8 +894,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBookings([]);
     setInquiries([]);
 
-    if (!user) return;
     try {
+      setIsPushingLive(true);
       const batch = writeBatch(db);
 
       const propsSnap = await getDocs(collection(db, 'properties'));
@@ -678,11 +904,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const devsSnap = await getDocs(collection(db, 'developments'));
       devsSnap.forEach((d) => batch.delete(d.ref));
 
-      const bksSnap = await getDocs(collection(db, 'bookings'));
-      bksSnap.forEach((d) => batch.delete(d.ref));
+      const coSnap = await getDocs(collection(db, 'coOwnershipCatalog'));
+      coSnap.forEach((d) => batch.delete(d.ref));
 
-      const inqsSnap = await getDocs(collection(db, 'inquiries'));
-      inqsSnap.forEach((d) => batch.delete(d.ref));
+      const srvSnap = await getDocs(collection(db, 'servicesCatalog'));
+      srvSnap.forEach((d) => batch.delete(d.ref));
 
       INITIAL_PROPERTIES.forEach((prop) => {
         batch.set(doc(db, 'properties', prop.id), prop);
@@ -692,9 +918,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         batch.set(doc(db, 'developments', dev.id), dev);
       });
 
+      CO_OWNERSHIP_ASSETS.forEach((asset) => {
+        batch.set(doc(db, 'coOwnershipCatalog', asset.id), asset);
+      });
+
+      CORE_SERVICES.forEach((srv) => {
+        batch.set(doc(db, 'servicesCatalog', srv.id), srv);
+      });
+
+      batch.set(doc(db, 'siteSettings', 'main'), {
+        ...DEFAULT_SITE_CONFIG,
+        heroStyle: 'full-bleed',
+        adminSetHeroStyle: true,
+      });
+
       await batch.commit();
+      markSyncedNow();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'resetDemoData');
+    } finally {
+      setIsPushingLive(false);
     }
   };
 
@@ -718,6 +961,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         siteConfig,
         bookings,
         inquiries,
+        lastSyncedAt,
+        isPushingLive,
         addProperty,
         updateProperty,
         deleteProperty,
@@ -731,6 +976,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateCoOwnershipAsset,
         deleteCoOwnershipAsset,
         updateSiteConfig,
+        pushAllToLive,
         addBooking,
         updateBookingStatus,
         addInquiry,

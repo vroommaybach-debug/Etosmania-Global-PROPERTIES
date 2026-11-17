@@ -148,7 +148,7 @@ export const PropertiesPage: React.FC = () => {
               className="px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-medium focus:outline-none focus:border-[#0A1D42]"
             >
               <option value="All">All Lagos Corridors</option>
-              <option value="Ajah">Ajah / Thomas Estate</option>
+              <option value="Ajah">Ajah (Lekki–Ajah Axis)</option>
               <option value="Lekki">Lekki Phase 1 / Chevron</option>
               <option value="Egbeda">Egbeda</option>
               <option value="Akowonjo">Akowonjo</option>

@@ -1,6 +1,6 @@
 import { Property, DevelopmentProject } from '../types';
 
-export const PRIMARY_DOMAIN = 'https://etosmaniaglobalproperties.com';
+export const PRIMARY_DOMAIN = 'https://etosmaniaglobalproperties.online';
 export const SITE_URL = PRIMARY_DOMAIN;
 export const SITE_NAME = 'Etosmania Global Properties Investment Limited';
 export const DEFAULT_OG_IMAGE =
@@ -85,7 +85,7 @@ export function resolveRouteMetadata(pathname: string): RouteMetadata {
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       keywords:
-        'Sales of Land and Houses Lagos, Thomas Estate Ajah properties, Egbeda properties, Akowonjo properties, Agbara land, Lekki duplexes for sale, Etosmania Global Properties',
+        'Sales of Land and Houses Lagos, Ajah properties, Egbeda properties, Akowonjo properties, Agbara land, Lekki duplexes for sale, Etosmania Global Properties',
       breadcrumbName: 'Properties & Land',
     };
   }
@@ -126,7 +126,7 @@ export function resolveRouteMetadata(pathname: string): RouteMetadata {
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE,
       keywords:
-        'Off-plan developments Lagos, Thomas Estate Ajah developments, Egbeda Akowonjo Agbara estates, Etosmania Global Properties developments',
+        'Off-plan developments Lagos, Ajah developments, Egbeda Akowonjo Agbara estates, Etosmania Global Properties developments',
       breadcrumbName: 'Developments',
     };
   }
@@ -246,7 +246,7 @@ export function buildStructuredDataJsonLd(pathname: string) {
           longitude: 3.5852,
         },
         areaServed: [
-          { '@type': 'City', name: 'Ajah & Thomas Estate, Lekki, Lagos' },
+          { '@type': 'City', name: 'Ajah, Lekki, Lagos' },
           { '@type': 'City', name: 'Lekki Phase 1, Lagos' },
           { '@type': 'City', name: 'Egbeda, Lagos' },
           { '@type': 'City', name: 'Akowonjo, Lagos' },

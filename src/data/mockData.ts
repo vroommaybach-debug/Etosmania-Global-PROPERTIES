@@ -23,8 +23,8 @@ export const LAGOS_CORRIDOR_HIGHLIGHTS = [
   {
     area: 'Ajah',
     zone: 'Lekki–Ajah Axis',
-    tag: 'Headquarters & Prime Residential',
-    description: 'Home to our Thomas Estate HQ, gated family duplexes, and high-liquidity residential courts.',
+    tag: 'Prime Residential & Duplexes',
+    description: 'Gated family duplexes, executive residences, and high-liquidity residential courts across the Lekki–Ajah corridor.',
   },
   {
     area: 'Lekki',
@@ -212,7 +212,7 @@ export const CO_OWNERSHIP_ASSETS: CoOwnershipAsset[] = [
   {
     id: 'EGP-CO-01',
     title: 'The Gold Crest Short-Let Residence Pool',
-    location: 'Thomas Estate Corridor, Ajah, Lekki',
+    location: 'Ajah, Lekki Corridor, Lagos',
     totalValue: '₦180,000,000',
     pricePerSlot: '₦9,000,000',
     totalSlots: 20,
@@ -294,7 +294,7 @@ export const INITIAL_PROPERTIES: Property[] = [
     slug: 'sovereign-gold-villa-ajah-lekki',
     price: 165000000,
     priceFormatted: '₦165,000,000',
-    location: 'Thomas Estate Axis, Ajah, Lekki, Lagos',
+    location: 'Lekki–Ajah Corridor, Ajah, Lagos',
     area: 'Ajah',
     type: 'Residential',
     status: 'Available',
@@ -530,7 +530,7 @@ export const INITIAL_PROPERTIES: Property[] = [
     slug: 'gold-crest-co-ownership-ajah-lekki',
     price: 9000000,
     priceFormatted: '₦9,000,000 / Slot',
-    location: 'Thomas Estate, Ajah, Lekki, Lagos',
+    location: 'Ajah, Lekki Corridor, Lagos',
     area: 'Ajah',
     type: 'Co-Ownership',
     status: 'Co-Ownership Open',
@@ -725,8 +725,8 @@ export const INITIAL_DEVELOPMENTS: DevelopmentProject[] = [
   {
     id: 'DEV-01',
     name: 'Etosmania Gold Crest Courts, Ajah',
-    tagline: 'Sustainable Community-Centered Luxury Living in Thomas Estate Axis',
-    location: 'Thomas Estate Corridor, Ajah, Lekki, Lagos',
+    tagline: 'Sustainable Community-Centered Luxury Living in Ajah, Lekki',
+    location: 'Lekki–Ajah Corridor, Ajah, Lagos',
     completionDate: 'Q4 2025',
     status: 'Ongoing',
     startingPrice: '₦88,000,000',

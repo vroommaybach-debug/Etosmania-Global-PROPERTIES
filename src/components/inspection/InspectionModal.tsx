@@ -77,7 +77,7 @@ export const InspectionModal: React.FC = () => {
           <p className="text-xs text-blue-100/80 mt-1">
             {selectedPropertyForInspection?.title
               ? `Property: ${selectedPropertyForInspection.title}`
-              : '10b Thomas Estate, Ajah • Lekki • Egbeda • Akowonjo • Agbara'}
+              : 'Ajah • Lekki • Egbeda • Akowonjo • Agbara • Ibeju-Lekki'}
           </p>
         </div>
 
