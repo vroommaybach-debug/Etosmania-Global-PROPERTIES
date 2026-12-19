@@ -11,6 +11,7 @@ import {
 import { useData } from '../context/DataContext';
 import { SectionHeading } from '../components/common/SectionHeading';
 import { SafeImage } from '../components/common/SafeImage';
+import { LightboxModal } from '../components/gallery/LightboxModal';
 import { getCoOwnershipWhatsAppUrl, getWhatsAppUrl } from '../utils/whatsapp';
 
 export const CoOwnershipPage: React.FC = () => {
@@ -19,6 +20,11 @@ export const CoOwnershipPage: React.FC = () => {
     coOwnershipAssets[0]?.id || 'EGP-CO-01'
   );
   const [slots, setSlots] = useState(2);
+  const [galleryModal, setGalleryModal] = useState<{
+    images: string[];
+    title: string;
+    index: number;
+  } | null>(null);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24">
@@ -85,29 +91,46 @@ export const CoOwnershipPage: React.FC = () => {
                 className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-lg hover:shadow-2xl hover:border-[#0A1D42]/40 transition-all flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative aspect-[16/10] bg-slate-100">
+                  <div
+                    onClick={() => {
+                      const imgs =
+                        asset.gallery && asset.gallery.length > 0 ? asset.gallery : [asset.image];
+                      setGalleryModal({ images: imgs, title: asset.title, index: 0 });
+                    }}
+                    className="relative aspect-[16/10] bg-[#07142B] cursor-pointer"
+                  >
                     <SafeImage
                       src={asset.image}
                       alt={asset.title}
+                      fitMode="auto"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute top-3 left-3">
+                    <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-20">
                       <span className="px-3 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#07142B] text-[#FACC15] border border-[#FACC15]/40">
                         {asset.status}
                       </span>
+                      {asset.gallery && asset.gallery.length > 1 && (
+                        <span className="px-2 py-1 rounded-md text-[10px] font-mono-tech font-bold bg-[#07142B]/85 text-white border border-white/15">
+                          {asset.gallery.length} Photos
+                        </span>
+                      )}
                     </div>
-                    <div className="absolute bottom-3 left-3 right-3 bg-[#07142B]/95 backdrop-blur-xs p-3 rounded-xl text-white flex items-center justify-between border border-white/15">
+                    <div className="absolute bottom-3 left-3 right-3 z-20 bg-[#07142B]/95 backdrop-blur-xs p-3 rounded-xl text-white flex items-center justify-between border border-white/15">
                       <div>
                         <p className="text-[10px] uppercase text-[#FACC15] font-mono-tech">
                           Price Per Slot
                         </p>
-                        <p className="font-mono-tech text-lg font-bold">{asset.pricePerSlot}</p>
+                        <p className="font-mono-tech text-lg font-bold tabular-nums">
+                          {asset.pricePerSlot}
+                        </p>
                       </div>
                       <div className="text-right">
                         <p className="text-[10px] uppercase text-blue-200/70 font-mono-tech">
                           Asset Valuation
                         </p>
-                        <p className="font-mono-tech text-sm font-semibold">{asset.totalValue}</p>
+                        <p className="font-mono-tech text-sm font-semibold tabular-nums">
+                          {asset.totalValue}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -118,13 +141,18 @@ export const CoOwnershipPage: React.FC = () => {
                       <h3 className="font-serif-luxury text-xl font-bold text-[#07142B] mt-1">
                         {asset.title}
                       </h3>
+                      {asset.description && (
+                        <p className="text-xs text-slate-600 mt-1.5 leading-relaxed line-clamp-3">
+                          {asset.description}
+                        </p>
+                      )}
                     </div>
 
                     {/* Subscription Progress Bar */}
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-xs font-mono-tech">
                         <span className="text-slate-500">{progressPercent}% Subscribed</span>
-                        <span className="font-bold text-[#0A1D42]">
+                        <span className="font-bold text-[#0A1D42] tabular-nums">
                           {asset.availableSlots} of {asset.totalSlots} Slots Left
                         </span>
                       </div>
@@ -145,7 +173,43 @@ export const CoOwnershipPage: React.FC = () => {
                         <p className="text-[10px] uppercase text-slate-400">Hold Horizon</p>
                         <p className="font-bold text-[#07142B] mt-0.5">{asset.minimumHold}</p>
                       </div>
+                      {asset.initialDeposit && (
+                        <div>
+                          <p className="text-[10px] uppercase text-slate-400">Initial Deposit</p>
+                          <p className="font-mono-tech font-bold text-[#07142B] mt-0.5 tabular-nums">
+                            {asset.initialDeposit}
+                          </p>
+                        </div>
+                      )}
+                      {asset.payoutFrequency && (
+                        <div>
+                          <p className="text-[10px] uppercase text-slate-400">Payout Schedule</p>
+                          <p className="font-bold text-[#0A1D42] mt-0.5">{asset.payoutFrequency}</p>
+                        </div>
+                      )}
                     </div>
+
+                    {(asset.titleDocument || asset.paymentPlanSummary || asset.developerPartner) && (
+                      <div className="text-[11px] text-slate-600 space-y-1">
+                        {asset.titleDocument && (
+                          <p>
+                            Title: <strong className="text-[#07142B]">{asset.titleDocument}</strong>
+                          </p>
+                        )}
+                        {asset.paymentPlanSummary && (
+                          <p>
+                            Payment Plan:{' '}
+                            <strong className="text-[#07142B]">{asset.paymentPlanSummary}</strong>
+                          </p>
+                        )}
+                        {asset.developerPartner && (
+                          <p>
+                            Partner:{' '}
+                            <strong className="text-[#07142B]">{asset.developerPartner}</strong>
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="space-y-2 pt-1">
                       {asset.highlights.map((hl, i) => (
@@ -222,6 +286,34 @@ export const CoOwnershipPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <LightboxModal
+        images={galleryModal?.images || []}
+        currentIndex={galleryModal?.index || 0}
+        isOpen={Boolean(galleryModal)}
+        onClose={() => setGalleryModal(null)}
+        onPrev={() =>
+          setGalleryModal((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  index: prev.index === 0 ? prev.images.length - 1 : prev.index - 1,
+                }
+              : null
+          )
+        }
+        onNext={() =>
+          setGalleryModal((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  index: prev.index === prev.images.length - 1 ? 0 : prev.index + 1,
+                }
+              : null
+          )
+        }
+        title={galleryModal?.title}
+      />
     </div>
   );
 };

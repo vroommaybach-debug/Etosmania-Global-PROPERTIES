@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Plus,
   Trash2,
@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   Edit3,
   Upload,
-  Camera,
-  Link as LinkIcon,
   Save,
   X,
   Briefcase,
@@ -27,16 +25,14 @@ import {
   PropertyType,
   Property,
   DevelopmentProject,
+  DevelopmentPlotTier,
+  PlotInstallmentPlan,
   ServiceItem,
   CoOwnershipAsset,
 } from '../types';
-import {
-  compressImageFileToDataUrl,
-  isValidImageSource,
-  normalizeExternalImageUrl,
-  ImageOrientationCategory,
-} from '../utils/imageUpload';
+import { compressImageFileToDataUrl } from '../utils/imageUpload';
 import { SafeImage } from '../components/common/SafeImage';
+import { MultiImageManager } from '../components/common/MultiImageManager';
 
 type AdminTab =
   | 'properties'
@@ -81,11 +77,6 @@ export const AdminPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('properties');
   const [statusBanner, setStatusBanner] = useState<string>('');
 
-  // Track detected orientation for uploaded thumbnails (Housing, Portrait, Landscape)
-  const [detectedOrientations, setDetectedOrientations] = useState<
-    Record<string, { category: ImageOrientationCategory; aspectLabel: string }>
-  >({});
-
   // =========================================================================
   // 1. PROPERTY EDITOR STATE (CREATE OR EDIT)
   // =========================================================================
@@ -99,14 +90,17 @@ export const AdminPage: React.FC = () => {
   const [propBaths, setPropBaths] = useState('5');
   const [propSqm, setPropSqm] = useState('500');
   const [propDesc, setPropDesc] = useState('');
+  const [propTitleDoc, setPropTitleDoc] = useState('');
+  const [propPartner, setPropPartner] = useState('');
+  const [propAllocationStatus, setPropAllocationStatus] = useState('');
+  const [propPaymentPlan, setPropPaymentPlan] = useState('');
+  const [propInitialDeposit, setPropInitialDeposit] = useState('');
+  const [propDuration, setPropDuration] = useState('');
+  const [propAmenitiesText, setPropAmenitiesText] = useState('');
   const [propImages, setPropImages] = useState<string[]>([
     'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1400&q=80',
   ]);
-  const [newImageUrl, setNewImageUrl] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   // =========================================================================
   // 2. DEVELOPMENT EDITOR STATE
@@ -115,15 +109,26 @@ export const AdminPage: React.FC = () => {
   const [devName, setDevName] = useState('');
   const [devTagline, setDevTagline] = useState('');
   const [devLocation, setDevLocation] = useState('Lekki–Ajah Corridor, Ajah, Lagos');
-  const [devStartingPrice, setDevStartingPrice] = useState('₦88,000,000');
-  const [devCompletion, setDevCompletion] = useState('Q4 2025');
+  const [devStartingPrice, setDevStartingPrice] = useState('₦49,999,999 – ₦250,000,000');
+  const [devCompletion, setDevCompletion] = useState('Immediate Allocation');
   const [devStatus, setDevStatus] = useState<'Ongoing' | 'Completed' | 'Upcoming'>('Ongoing');
   const [devTotalUnits, setDevTotalUnits] = useState('24');
   const [devAvailableUnits, setDevAvailableUnits] = useState('8');
-  const [devHeroImage, setDevHeroImage] = useState(
-    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85'
-  );
+  const [devGallery, setDevGallery] = useState<string[]>([
+    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
+  ]);
   const [devDesc, setDevDesc] = useState('');
+  const [devPartner, setDevPartner] = useState('');
+  const [devTitleDoc, setDevTitleDoc] = useState('');
+  const [devApproval, setDevApproval] = useState('');
+  const [devAllocationStatus, setDevAllocationStatus] = useState('');
+  const [devPaymentSummary, setDevPaymentSummary] = useState('');
+  const [devInitialDepositRange, setDevInitialDepositRange] = useState('');
+  const [devInstallmentDuration, setDevInstallmentDuration] = useState('');
+  const [devInfrastructureText, setDevInfrastructureText] = useState('');
+  const [devHighlightsText, setDevHighlightsText] = useState('');
+  const [devIsHeroFeatured, setDevIsHeroFeatured] = useState(false);
+  const [devPlotTiers, setDevPlotTiers] = useState<DevelopmentPlotTier[]>([]);
 
   // =========================================================================
   // 3. CO-OWNERSHIP EDITOR STATE
@@ -137,9 +142,16 @@ export const AdminPage: React.FC = () => {
   const [coAvailableSlots, setCoAvailableSlots] = useState('6');
   const [coProjectedYield, setCoProjectedYield] = useState('19.5% p.a. Rental Yield');
   const [coMinimumHold, setCoMinimumHold] = useState('18 Months');
-  const [coImage, setCoImage] = useState(
-    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=85'
-  );
+  const [coDescription, setCoDescription] = useState('');
+  const [coTitleDoc, setCoTitleDoc] = useState('');
+  const [coPartner, setCoPartner] = useState('');
+  const [coInitialDeposit, setCoInitialDeposit] = useState('');
+  const [coPaymentPlan, setCoPaymentPlan] = useState('');
+  const [coPayoutFreq, setCoPayoutFreq] = useState('');
+  const [coHighlightsText, setCoHighlightsText] = useState('');
+  const [coGallery, setCoGallery] = useState<string[]>([
+    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=85',
+  ]);
 
   // =========================================================================
   // 4. SERVICE PILLAR EDITOR STATE
@@ -184,55 +196,6 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  // Multi-file & Single-file Upload / Camera / Link Handlers
-  const handlePropertyFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-    setIsUploadingImage(true);
-    try {
-      const files: File[] = Array.from(fileList);
-      const uploadedUrls: string[] = [];
-      for (const file of files) {
-        const compressedDataUrl = await compressImageFileToDataUrl(file);
-        uploadedUrls.push(compressedDataUrl);
-      }
-
-      // Replace default Unsplash placeholder if untouched, or prepend new computer uploads as Cover
-      const isDefaultOnly =
-        propImages.length === 1 &&
-        propImages[0].includes('photo-1600596542815-ffad4c1539a9') &&
-        !editingPropertyId;
-
-      const updatedList = isDefaultOnly ? uploadedUrls : [...uploadedUrls, ...propImages];
-      setPropImages(updatedList);
-
-      // If currently editing an existing property, immediately push the new photo to Firestore!
-      if (editingPropertyId) {
-        const existing = properties.find((p) => p.id === editingPropertyId);
-        if (existing) {
-          await updateProperty({
-            ...existing,
-            images: updatedList,
-          });
-          showToast(
-            `Uploaded ${uploadedUrls.length} photo(s) & pushed live to ${editingPropertyId}!`
-          );
-          return;
-        }
-      }
-
-      showToast(
-        `Uploaded & optimized ${uploadedUrls.length} photo(s)! Click "Publish & Push Live" below.`
-      );
-    } catch (err) {
-      console.error(err);
-      showToast('Could not process image file. Please select a JPG, PNG, or WEBP image.');
-    } finally {
-      setIsUploadingImage(false);
-      e.target.value = '';
-    }
-  };
-
   const handleSingleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     onSuccessUrl: (dataUrl: string) => Promise<void> | void
@@ -252,29 +215,9 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleAddImageUrl = async () => {
-    if (!isValidImageSource(newImageUrl)) {
-      showToast('Please enter a valid image URL (https://...)');
-      return;
-    }
-    const normalized = normalizeExternalImageUrl(newImageUrl.trim());
-    const updatedList = [normalized, ...propImages];
-    setPropImages(updatedList);
-    setNewImageUrl('');
-
-    if (editingPropertyId) {
-      const existing = properties.find((p) => p.id === editingPropertyId);
-      if (existing) {
-        await updateProperty({
-          ...existing,
-          images: updatedList,
-        });
-        showToast(`Added image link & pushed live to ${editingPropertyId}!`);
-        return;
-      }
-    }
-    showToast('Added image link to property gallery.');
-  };
+  // Strip undefined properties before writing to Firestore
+  const stripUndefined = <T extends Record<string, unknown>>(obj: T): T =>
+    Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 
   // Property Submit (Add or Update + Push Live)
   const handleSaveProperty = async (e: React.FormEvent) => {
@@ -286,61 +229,85 @@ export const AdminPage: React.FC = () => {
         : [
             'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1400&q=80',
           ];
+    const parsedAmenities = propAmenitiesText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     try {
       if (editingPropertyId) {
         const existing = properties.find((p) => p.id === editingPropertyId);
         if (existing) {
-          await updateProperty({
-            ...existing,
+          await updateProperty(
+            stripUndefined({
+              ...existing,
+              title: propTitle,
+              price: numericPrice,
+              priceFormatted: `₦${numericPrice.toLocaleString()}`,
+              location: propLocation,
+              area: propArea,
+              type: propType,
+              bedrooms: Number(propBeds) || 0,
+              bathrooms: Number(propBaths) || 0,
+              sqm: Number(propSqm) || 500,
+              description: propDesc,
+              amenities: parsedAmenities.length > 0 ? parsedAmenities : existing.amenities,
+              images: cleanedImages,
+              titleDocument: propTitleDoc.trim() || undefined,
+              developerPartner: propPartner.trim() || undefined,
+              allocationStatus: propAllocationStatus.trim() || undefined,
+              paymentPlanSummary: propPaymentPlan.trim() || undefined,
+              initialDeposit: propInitialDeposit.trim() || undefined,
+              installmentDuration: propDuration.trim() || undefined,
+            }) as Property
+          );
+          showToast(`Updated & pushed property ${editingPropertyId} live to website!`);
+        }
+      } else {
+        await addProperty(
+          stripUndefined({
             title: propTitle,
             price: numericPrice,
             priceFormatted: `₦${numericPrice.toLocaleString()}`,
             location: propLocation,
             area: propArea,
             type: propType,
+            status: 'Available' as const,
             bedrooms: Number(propBeds) || 0,
             bathrooms: Number(propBaths) || 0,
             sqm: Number(propSqm) || 500,
-            description: propDesc,
+            featured: true,
+            isNew: true,
+            description:
+              propDesc ||
+              'Verified property with clean title offered by Etosmania Global Properties Investment Limited.',
+            amenities:
+              parsedAmenities.length > 0
+                ? parsedAmenities
+                : [
+                    'Governor’s Consent / C of O Verified',
+                    '24/7 Estate Security',
+                    'Paved Road Network',
+                    'Instant Allocation',
+                  ],
             images: cleanedImages,
-          });
-          showToast(`Updated & pushed property ${editingPropertyId} live to website!`);
-        }
-      } else {
-        await addProperty({
-          title: propTitle,
-          price: numericPrice,
-          priceFormatted: `₦${numericPrice.toLocaleString()}`,
-          location: propLocation,
-          area: propArea,
-          type: propType,
-          status: 'Available',
-          bedrooms: Number(propBeds) || 0,
-          bathrooms: Number(propBaths) || 0,
-          sqm: Number(propSqm) || 500,
-          featured: true,
-          isNew: true,
-          description:
-            propDesc ||
-            'Verified property with clean title offered by Etosmania Global Properties Investment Limited.',
-          amenities: [
-            'Governor’s Consent / C of O Verified',
-            '24/7 Estate Security',
-            'Paved Road Network',
-            'Instant Allocation',
-          ],
-          images: cleanedImages,
-          coordinates: { lat: 6.4698, lng: 3.5852 },
-          agent: {
-            name: 'Etosmania Advisory Desk',
-            role: 'Senior Property Consultant',
-            phone: '+234 913 845 3949',
-            whatsapp: '2349138453949',
-            avatar:
-              'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
-          },
-        });
+            titleDocument: propTitleDoc.trim() || undefined,
+            developerPartner: propPartner.trim() || undefined,
+            allocationStatus: propAllocationStatus.trim() || undefined,
+            paymentPlanSummary: propPaymentPlan.trim() || undefined,
+            initialDeposit: propInitialDeposit.trim() || undefined,
+            installmentDuration: propDuration.trim() || undefined,
+            coordinates: { lat: 6.4698, lng: 3.5852 },
+            agent: {
+              name: 'Etosmania Advisory Desk',
+              role: 'Senior Property Consultant',
+              phone: '+234 913 845 3949',
+              whatsapp: '2349138453949',
+              avatar:
+                'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=400&q=80',
+            },
+          }) as Omit<Property, 'id' | 'createdAt' | 'slug'>
+        );
         showToast('Published & pushed new property listing live to all users!');
       }
       resetPropertyForm();
@@ -360,6 +327,13 @@ export const AdminPage: React.FC = () => {
     setPropBaths(String(p.bathrooms));
     setPropSqm(String(p.sqm));
     setPropDesc(p.description);
+    setPropTitleDoc(p.titleDocument || '');
+    setPropPartner(p.developerPartner || '');
+    setPropAllocationStatus(p.allocationStatus || '');
+    setPropPaymentPlan(p.paymentPlanSummary || '');
+    setPropInitialDeposit(p.initialDeposit || '');
+    setPropDuration(p.installmentDuration || '');
+    setPropAmenitiesText((p.amenities || []).join('\n'));
     setPropImages(p.images || []);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -375,61 +349,222 @@ export const AdminPage: React.FC = () => {
     setPropBaths('5');
     setPropSqm('500');
     setPropDesc('');
+    setPropTitleDoc('');
+    setPropPartner('');
+    setPropAllocationStatus('');
+    setPropPaymentPlan('');
+    setPropInitialDeposit('');
+    setPropDuration('');
+    setPropAmenitiesText('');
     setPropImages([
       'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1400&q=80',
     ]);
   };
 
+  // Development Plot Tiers & Installment Plan Editor helpers
+  const addPlotTier = () => {
+    setDevPlotTiers((prev) => [
+      ...prev,
+      {
+        label: '300 SQM',
+        category: 'Residential',
+        sqm: 300,
+        price: '₦49,999,999',
+        zone: 'Zone B',
+        initialDeposit: '₦5,000,000',
+        plans: [
+          {
+            duration: '0 – 3 Mos',
+            surcharge: '0%',
+            totalAmount: '₦49,999,999',
+            initialDeposit: '₦5,000,000',
+            monthlyRepayment: '₦15,000,000',
+          },
+        ],
+      },
+    ]);
+  };
+
+  const updatePlotTierField = (
+    idx: number,
+    field: keyof DevelopmentPlotTier,
+    value: string | number
+  ) => {
+    setDevPlotTiers((prev) =>
+      prev.map((tier, i) => (i === idx ? { ...tier, [field]: value } : tier))
+    );
+  };
+
+  const removePlotTier = (idx: number) => {
+    setDevPlotTiers((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const addInstallmentRow = (tierIdx: number) => {
+    setDevPlotTiers((prev) =>
+      prev.map((tier, i) =>
+        i === tierIdx
+          ? {
+              ...tier,
+              plans: [
+                ...(tier.plans || []),
+                {
+                  duration: '4 – 6 Mos',
+                  surcharge: '5%',
+                  totalAmount: '',
+                  initialDeposit: tier.initialDeposit,
+                  monthlyRepayment: '',
+                },
+              ],
+            }
+          : tier
+      )
+    );
+  };
+
+  const updateInstallmentField = (
+    tierIdx: number,
+    planIdx: number,
+    field: keyof PlotInstallmentPlan,
+    value: string
+  ) => {
+    setDevPlotTiers((prev) =>
+      prev.map((tier, i) => {
+        if (i !== tierIdx) return tier;
+        const nextPlans = (tier.plans || []).map((plan, pI) =>
+          pI === planIdx ? { ...plan, [field]: value } : plan
+        );
+        return { ...tier, plans: nextPlans };
+      })
+    );
+  };
+
+  const removeInstallmentRow = (tierIdx: number, planIdx: number) => {
+    setDevPlotTiers((prev) =>
+      prev.map((tier, i) =>
+        i === tierIdx
+          ? { ...tier, plans: (tier.plans || []).filter((_, pI) => pI !== planIdx) }
+          : tier
+      )
+    );
+  };
+
+  const resetDevForm = () => {
+    setEditingDevId(null);
+    setDevName('');
+    setDevTagline('');
+    setDevLocation('Lekki–Ajah Corridor, Ajah, Lagos');
+    setDevStartingPrice('₦49,999,999 – ₦250,000,000');
+    setDevCompletion('Immediate Allocation');
+    setDevStatus('Ongoing');
+    setDevTotalUnits('24');
+    setDevAvailableUnits('8');
+    setDevGallery([
+      'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
+    ]);
+    setDevDesc('');
+    setDevPartner('');
+    setDevTitleDoc('');
+    setDevApproval('');
+    setDevAllocationStatus('');
+    setDevPaymentSummary('');
+    setDevInitialDepositRange('');
+    setDevInstallmentDuration('');
+    setDevInfrastructureText('');
+    setDevHighlightsText('');
+    setDevIsHeroFeatured(false);
+    setDevPlotTiers([]);
+  };
+
   // Development Submit
   const handleSaveDevelopment = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedGallery =
+      devGallery.length > 0
+        ? devGallery
+        : [
+            'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85',
+          ];
+    const parsedInfra = devInfrastructureText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedHighlights = devHighlightsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     try {
       if (editingDevId) {
         const existing = developments.find((d) => d.id === editingDevId);
         if (existing) {
-          await updateDevelopment({
-            ...existing,
+          await updateDevelopment(
+            stripUndefined({
+              ...existing,
+              name: devName,
+              tagline: devTagline,
+              location: devLocation,
+              startingPrice: devStartingPrice,
+              completionDate: devCompletion,
+              status: devStatus,
+              totalUnits: Number(devTotalUnits) || 20,
+              availableUnits: Number(devAvailableUnits) || 5,
+              heroImage: cleanedGallery[0],
+              gallery: cleanedGallery,
+              description: devDesc,
+              highlights: parsedHighlights.length > 0 ? parsedHighlights : existing.highlights,
+              infrastructure: parsedInfra.length > 0 ? parsedInfra : undefined,
+              developerPartner: devPartner.trim() || undefined,
+              titleDocument: devTitleDoc.trim() || undefined,
+              governmentApproval: devApproval.trim() || undefined,
+              allocationStatus: devAllocationStatus.trim() || undefined,
+              paymentPlanSummary: devPaymentSummary.trim() || undefined,
+              initialDepositRange: devInitialDepositRange.trim() || undefined,
+              installmentDuration: devInstallmentDuration.trim() || undefined,
+              isHeroFeatured: devIsHeroFeatured,
+              plotTiers: devPlotTiers.length > 0 ? devPlotTiers : undefined,
+            }) as DevelopmentProject
+          );
+          showToast(`Updated & pushed development ${editingDevId} live!`);
+        }
+      } else {
+        await addDevelopment(
+          stripUndefined({
             name: devName,
-            tagline: devTagline,
+            tagline: devTagline || 'Sustainable Community-Centered Estate',
             location: devLocation,
             startingPrice: devStartingPrice,
             completionDate: devCompletion,
             status: devStatus,
             totalUnits: Number(devTotalUnits) || 20,
             availableUnits: Number(devAvailableUnits) || 5,
-            heroImage: devHeroImage,
-            gallery: [devHeroImage, ...(existing.gallery?.slice(1) || [])],
+            heroImage: cleanedGallery[0],
+            gallery: cleanedGallery,
             description: devDesc,
-          });
-          showToast(`Updated & pushed development ${editingDevId} live!`);
-        }
-      } else {
-        await addDevelopment({
-          name: devName,
-          tagline: devTagline || 'Sustainable Community-Centered Estate',
-          location: devLocation,
-          startingPrice: devStartingPrice,
-          completionDate: devCompletion,
-          status: devStatus,
-          totalUnits: Number(devTotalUnits) || 20,
-          availableUnits: Number(devAvailableUnits) || 5,
-          heroImage: devHeroImage,
-          gallery: [devHeroImage],
-          description: devDesc,
-          highlights: [
-            'Governor’s Consent / C of O Verified',
-            'Flexible 6–12 Months Milestone Payment Plan',
-            'Paved Roads, Solar Street Lighting & 24/7 Security',
-          ],
-        });
+            highlights:
+              parsedHighlights.length > 0
+                ? parsedHighlights
+                : [
+                    'Governor’s Consent / C of O Verified',
+                    'Flexible 6–12 Months Milestone Payment Plan',
+                    'Paved Roads, Solar Street Lighting & 24/7 Security',
+                  ],
+            infrastructure: parsedInfra.length > 0 ? parsedInfra : undefined,
+            developerPartner: devPartner.trim() || undefined,
+            titleDocument: devTitleDoc.trim() || undefined,
+            governmentApproval: devApproval.trim() || undefined,
+            allocationStatus: devAllocationStatus.trim() || undefined,
+            paymentPlanSummary: devPaymentSummary.trim() || undefined,
+            initialDepositRange: devInitialDepositRange.trim() || undefined,
+            installmentDuration: devInstallmentDuration.trim() || undefined,
+            isHeroFeatured: devIsHeroFeatured,
+            plotTiers: devPlotTiers.length > 0 ? devPlotTiers : undefined,
+          }) as Omit<DevelopmentProject, 'id'>
+        );
         showToast('Published & pushed new Estate Development live!');
       }
-      setEditingDevId(null);
-      setDevName('');
-      setDevTagline('');
-      setDevDesc('');
+      resetDevForm();
     } catch {
-      showToast('Saved locally; verify connection for cloud push.');
+      showToast('Saved locally; verify connection or image size for cloud push.');
     }
   };
 
@@ -443,20 +578,89 @@ export const AdminPage: React.FC = () => {
     setDevStatus(d.status);
     setDevTotalUnits(String(d.totalUnits));
     setDevAvailableUnits(String(d.availableUnits));
-    setDevHeroImage(d.heroImage);
+    setDevGallery(d.gallery?.length ? d.gallery : d.heroImage ? [d.heroImage] : []);
     setDevDesc(d.description);
+    setDevPartner(d.developerPartner || '');
+    setDevTitleDoc(d.titleDocument || '');
+    setDevApproval(d.governmentApproval || '');
+    setDevAllocationStatus(d.allocationStatus || '');
+    setDevPaymentSummary(d.paymentPlanSummary || '');
+    setDevInitialDepositRange(d.initialDepositRange || '');
+    setDevInstallmentDuration(d.installmentDuration || '');
+    setDevInfrastructureText((d.infrastructure || []).join(', '));
+    setDevHighlightsText((d.highlights || []).join('\n'));
+    setDevIsHeroFeatured(Boolean(d.isHeroFeatured));
+    setDevPlotTiers(d.plotTiers ? JSON.parse(JSON.stringify(d.plotTiers)) : []);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const resetCoForm = () => {
+    setEditingCoId(null);
+    setCoTitle('');
+    setCoLocation('Ajah, Lekki Corridor, Lagos');
+    setCoTotalValue('₦180,000,000');
+    setCoPricePerSlot('₦9,000,000');
+    setCoTotalSlots('20');
+    setCoAvailableSlots('6');
+    setCoProjectedYield('19.5% p.a. Rental Yield');
+    setCoMinimumHold('18 Months');
+    setCoDescription('');
+    setCoTitleDoc('');
+    setCoPartner('');
+    setCoInitialDeposit('');
+    setCoPaymentPlan('');
+    setCoPayoutFreq('');
+    setCoHighlightsText('');
+    setCoGallery([
+      'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=85',
+    ]);
   };
 
   // Co-Ownership Submit
   const handleSaveCoOwnership = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedGallery =
+      coGallery.length > 0
+        ? coGallery
+        : [
+            'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=85',
+          ];
+    const parsedHighlights = coHighlightsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     try {
       if (editingCoId) {
         const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
         if (existing) {
-          await updateCoOwnershipAsset({
-            ...existing,
+          await updateCoOwnershipAsset(
+            stripUndefined({
+              ...existing,
+              title: coTitle,
+              location: coLocation,
+              totalValue: coTotalValue,
+              pricePerSlot: coPricePerSlot,
+              totalSlots: Number(coTotalSlots) || 20,
+              availableSlots: Number(coAvailableSlots) || 5,
+              projectedYield: coProjectedYield,
+              minimumHold: coMinimumHold,
+              image: cleanedGallery[0],
+              gallery: cleanedGallery,
+              description: coDescription.trim() || undefined,
+              titleDocument: coTitleDoc.trim() || undefined,
+              developerPartner: coPartner.trim() || undefined,
+              initialDeposit: coInitialDeposit.trim() || undefined,
+              paymentPlanSummary: coPaymentPlan.trim() || undefined,
+              payoutFrequency: coPayoutFreq.trim() || undefined,
+              highlights: parsedHighlights.length > 0 ? parsedHighlights : existing.highlights,
+            }) as CoOwnershipAsset
+          );
+          showToast(`Updated & pushed Co-Ownership Pool ${editingCoId} live!`);
+        }
+      } else {
+        await addCoOwnershipAsset(
+          stripUndefined({
             title: coTitle,
             location: coLocation,
             totalValue: coTotalValue,
@@ -464,36 +668,32 @@ export const AdminPage: React.FC = () => {
             totalSlots: Number(coTotalSlots) || 20,
             availableSlots: Number(coAvailableSlots) || 5,
             projectedYield: coProjectedYield,
+            appreciationTarget: '+32% in 24 Months',
             minimumHold: coMinimumHold,
-            image: coImage,
-          });
-          showToast(`Updated & pushed Co-Ownership Pool ${editingCoId} live!`);
-        }
-      } else {
-        await addCoOwnershipAsset({
-          title: coTitle,
-          location: coLocation,
-          totalValue: coTotalValue,
-          pricePerSlot: coPricePerSlot,
-          totalSlots: Number(coTotalSlots) || 20,
-          availableSlots: Number(coAvailableSlots) || 5,
-          projectedYield: coProjectedYield,
-          appreciationTarget: '+32% in 24 Months',
-          minimumHold: coMinimumHold,
-          status: 'Open for Subscription',
-          image: coImage,
-          highlights: [
-            'Registered Co-Ownership Deed & Slot Certificate',
-            'Audited Rental Dividend Payouts',
-            'Managed 100% by Etosmania Property Management',
-          ],
-        });
+            status: 'Open for Subscription' as const,
+            image: cleanedGallery[0],
+            gallery: cleanedGallery,
+            description: coDescription.trim() || undefined,
+            titleDocument: coTitleDoc.trim() || undefined,
+            developerPartner: coPartner.trim() || undefined,
+            initialDeposit: coInitialDeposit.trim() || undefined,
+            paymentPlanSummary: coPaymentPlan.trim() || undefined,
+            payoutFrequency: coPayoutFreq.trim() || undefined,
+            highlights:
+              parsedHighlights.length > 0
+                ? parsedHighlights
+                : [
+                    'Registered Co-Ownership Deed & Slot Certificate',
+                    'Audited Rental Dividend Payouts',
+                    'Managed 100% by Etosmania Property Management',
+                  ],
+          }) as Omit<CoOwnershipAsset, 'id'>
+        );
         showToast('Published & pushed new Co-Ownership Asset Pool live!');
       }
-      setEditingCoId(null);
-      setCoTitle('');
+      resetCoForm();
     } catch {
-      showToast('Saved locally; verify connection for cloud push.');
+      showToast('Saved locally; verify connection or image size for cloud push.');
     }
   };
 
@@ -507,7 +707,14 @@ export const AdminPage: React.FC = () => {
     setCoAvailableSlots(String(c.availableSlots));
     setCoProjectedYield(c.projectedYield);
     setCoMinimumHold(c.minimumHold);
-    setCoImage(c.image);
+    setCoDescription(c.description || '');
+    setCoTitleDoc(c.titleDocument || '');
+    setCoPartner(c.developerPartner || '');
+    setCoInitialDeposit(c.initialDeposit || '');
+    setCoPaymentPlan(c.paymentPlanSummary || '');
+    setCoPayoutFreq(c.payoutFrequency || '');
+    setCoHighlightsText((c.highlights || []).join('\n'));
+    setCoGallery(c.gallery?.length ? c.gallery : c.image ? [c.image] : []);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -893,147 +1100,116 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
 
-              {/* Multi-Source Photo Manager: Computer File Upload, Camera Capture, or Image URL */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-[#07142B]">
-                    Property Photos (Housing, Portrait &amp; Landscape Supported)
+              {/* Expanded Property Details (Title, Allocation, Payment Plan) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Title Document
                   </label>
-                  <span className="text-[10px] font-mono-tech text-[#0A1D42] font-bold">
-                    {propImages.length} Photo{propImages.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {/* Hidden Computer / Device Multi-File Upload Input */}
                   <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={handlePropertyFilesUpload}
+                    type="text"
+                    value={propTitleDoc}
+                    onChange={(e) => setPropTitleDoc(e.target.value)}
+                    placeholder="e.g. C of O / Governor's Consent"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploadingImage}
-                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#0A1D42] hover:bg-[#07142B] text-xs font-bold text-[#FACC15] cursor-pointer shadow-xs"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-[#FACC15]" />
-                    <span>{isUploadingImage ? 'Uploading...' : 'Choose from Computer'}</span>
-                  </button>
-
-                  {/* Hidden Camera Capture Input */}
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Allocation Status
+                  </label>
                   <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={handlePropertyFilesUpload}
+                    type="text"
+                    value={propAllocationStatus}
+                    onChange={(e) => setPropAllocationStatus(e.target.value)}
+                    placeholder="e.g. Immediate Allocation"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    disabled={isUploadingImage}
-                    className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white border border-slate-200 hover:border-[#0A1D42] text-xs font-bold text-[#07142B] cursor-pointer"
-                  >
-                    <Camera className="w-3.5 h-3.5 text-[#EAB308]" />
-                    <span>Take Camera Photo</span>
-                  </button>
                 </div>
+              </div>
 
-                {/* Add Image Link */}
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <LinkIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={newImageUrl}
-                      onChange={(e) => setNewImageUrl(e.target.value)}
-                      placeholder="Or paste image URL (Google Drive, Unsplash, Web...)"
-                      className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddImageUrl}
-                    className="px-3 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer"
-                  >
-                    Add Link
-                  </button>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Initial Deposit
+                  </label>
+                  <input
+                    type="text"
+                    value={propInitialDeposit}
+                    onChange={(e) => setPropInitialDeposit(e.target.value)}
+                    placeholder="e.g. ₦15,000,000"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Payment Duration
+                  </label>
+                  <input
+                    type="text"
+                    value={propDuration}
+                    onChange={(e) => setPropDuration(e.target.value)}
+                    placeholder="e.g. 0 – 12 Months"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
 
-                {/* Thumbnails Preview with Orientation Detection Badge */}
-                {propImages.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-                    {propImages.map((img, idx) => {
-                      const orient = detectedOrientations[img];
-                      return (
-                        <div
-                          key={`${idx}-${img.slice(0, 24)}`}
-                          className="relative group aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]"
-                        >
-                          <SafeImage
-                            src={img}
-                            alt={`Preview ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                            onOrientationDetected={(info) => {
-                              setDetectedOrientations((prev) =>
-                                prev[img]?.category === info.category
-                                  ? prev
-                                  : {
-                                      ...prev,
-                                      [img]: {
-                                        category: info.category,
-                                        aspectLabel: info.aspectLabel,
-                                      },
-                                    }
-                              );
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPropImages((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-1.5 right-1.5 z-20 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center opacity-95 hover:opacity-100 cursor-pointer"
-                            title="Remove photo"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Developer / Partner
+                  </label>
+                  <input
+                    type="text"
+                    value={propPartner}
+                    onChange={(e) => setPropPartner(e.target.value)}
+                    placeholder="Optional partner name"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Payment Plan Note
+                  </label>
+                  <input
+                    type="text"
+                    value={propPaymentPlan}
+                    onChange={(e) => setPropPaymentPlan(e.target.value)}
+                    placeholder="e.g. 0% up to 3 mos"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
 
-                          <div className="absolute bottom-1 left-1 right-1 z-20 flex items-center justify-between gap-1">
-                            {idx === 0 ? (
-                              <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#07142B] text-[9px] font-extrabold uppercase">
-                                Cover
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPropImages((prev) => {
-                                    const picked = prev[idx];
-                                    return [picked, ...prev.filter((_, i) => i !== idx)];
-                                  });
-                                }}
-                                className="px-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-bold hover:bg-[#FACC15] hover:text-[#07142B] cursor-pointer"
-                              >
-                                Make Cover
-                              </button>
-                            )}
-                            {orient && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#07142B]/90 text-white text-[9px] font-mono-tech">
-                                {orient.category}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              {/* Multi-Image Gallery Manager */}
+              <MultiImageManager
+                label="Property Gallery Photos (Multiple Allowed)"
+                images={propImages}
+                onChange={async (nextImages) => {
+                  setPropImages(nextImages);
+                  if (editingPropertyId) {
+                    const existing = properties.find((p) => p.id === editingPropertyId);
+                    if (existing) {
+                      await updateProperty({ ...existing, images: nextImages });
+                      showToast(`Gallery updated & pushed live to ${editingPropertyId}!`);
+                    }
+                  }
+                }}
+                onNotify={showToast}
+              />
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Highlights / Amenities (One per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={propAmenitiesText}
+                  onChange={(e) => setPropAmenitiesText(e.target.value)}
+                  placeholder="Certificate of Occupancy (C of O)&#10;24/7 Estate Security&#10;Paved Road Network"
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
+                />
               </div>
 
               <div>
@@ -1128,13 +1304,10 @@ export const AdminPage: React.FC = () => {
                 {editingCoId && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingCoId(null);
-                      setCoTitle('');
-                    }}
-                    className="text-xs font-bold text-slate-500 hover:text-red-600"
+                    onClick={resetCoForm}
+                    className="text-xs font-bold text-slate-500 hover:text-red-600 cursor-pointer"
                   >
-                    Cancel
+                    Cancel Edit
                   </button>
                 )}
               </div>
@@ -1241,50 +1414,117 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Pool Image (Choose from Computer or Paste Link)
-                </label>
-                <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Title Document
+                  </label>
                   <input
                     type="text"
-                    value={coImage}
-                    onChange={(e) => setCoImage(e.target.value)}
-                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs"
+                    value={coTitleDoc}
+                    onChange={(e) => setCoTitleDoc(e.target.value)}
+                    placeholder="e.g. C of O + Trust Deed"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <label className="px-3.5 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload File</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleSingleFileUpload(e, async (url) => {
-                          setCoImage(url);
-                          if (editingCoId) {
-                            const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
-                            if (existing) {
-                              await updateCoOwnershipAsset({ ...existing, image: url });
-                              showToast(`Uploaded & pushed photo live to ${editingCoId}!`);
-                              return;
-                            }
-                          }
-                          showToast('Photo uploaded! Click Publish below to push live.');
-                        })
-                      }
-                    />
-                  </label>
                 </div>
-                {coImage && (
-                  <div className="aspect-[16/9] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]">
-                    <SafeImage
-                      src={coImage}
-                      alt="Co-ownership preview"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Developer / Partner
+                  </label>
+                  <input
+                    type="text"
+                    value={coPartner}
+                    onChange={(e) => setCoPartner(e.target.value)}
+                    placeholder="Optional partner name"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Initial Deposit
+                  </label>
+                  <input
+                    type="text"
+                    value={coInitialDeposit}
+                    onChange={(e) => setCoInitialDeposit(e.target.value)}
+                    placeholder="e.g. ₦2,500,000"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Payout Schedule
+                  </label>
+                  <input
+                    type="text"
+                    value={coPayoutFreq}
+                    onChange={(e) => setCoPayoutFreq(e.target.value)}
+                    placeholder="e.g. Quarterly / Bi-annual"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Payment Plan Summary
+                </label>
+                <input
+                  type="text"
+                  value={coPaymentPlan}
+                  onChange={(e) => setCoPaymentPlan(e.target.value)}
+                  placeholder="e.g. 50% Deposit, Balance in 3 Months"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <MultiImageManager
+                label="Co-Ownership Gallery Photos (Multiple Allowed)"
+                images={coGallery}
+                onChange={async (nextImages) => {
+                  setCoGallery(nextImages);
+                  if (editingCoId) {
+                    const existing = coOwnershipAssets.find((c) => c.id === editingCoId);
+                    if (existing) {
+                      await updateCoOwnershipAsset({
+                        ...existing,
+                        image: nextImages[0] || existing.image,
+                        gallery: nextImages,
+                      });
+                      showToast(`Gallery updated & pushed live to ${editingCoId}!`);
+                    }
+                  }
+                }}
+                onNotify={showToast}
+              />
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={coDescription}
+                  onChange={(e) => setCoDescription(e.target.value)}
+                  placeholder="Overview of the fractional co-ownership asset..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Highlights (One per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={coHighlightsText}
+                  onChange={(e) => setCoHighlightsText(e.target.value)}
+                  placeholder="Registered Co-Ownership Deed&#10;Audited Rental Dividend Payouts"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
               </div>
 
               <button
@@ -1359,16 +1599,25 @@ export const AdminPage: React.FC = () => {
                 {editingDevId && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingDevId(null);
-                      setDevName('');
-                    }}
-                    className="text-xs font-bold text-slate-500 hover:text-red-600"
+                    onClick={resetDevForm}
+                    className="text-xs font-bold text-slate-500 hover:text-red-600 cursor-pointer"
                   >
-                    Cancel
+                    Cancel Edit
                   </button>
                 )}
               </div>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={devIsHeroFeatured}
+                  onChange={(e) => setDevIsHeroFeatured(e.target.checked)}
+                  className="w-4 h-4 accent-[#0A1D42]"
+                />
+                <span className="text-xs font-bold text-[#07142B]">
+                  Feature as Hero Project Spotlight on Home Page
+                </span>
+              </label>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Estate Name *</label>
@@ -1453,54 +1702,158 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Estate Image (Choose from Computer or Paste Link)
-                </label>
-                <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Developer Partner
+                  </label>
                   <input
                     type="text"
-                    value={devHeroImage}
-                    onChange={(e) => setDevHeroImage(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    value={devPartner}
+                    onChange={(e) => setDevPartner(e.target.value)}
+                    placeholder="e.g. Harmony Gardens & Estate Dev."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                   />
-                  <label className="px-3.5 py-2 rounded-xl bg-[#0A1D42] text-[#FACC15] text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload File</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleSingleFileUpload(e, async (url) => {
-                          setDevHeroImage(url);
-                          if (editingDevId) {
-                            const existing = developments.find((d) => d.id === editingDevId);
-                            if (existing) {
-                              await updateDevelopment({
-                                ...existing,
-                                heroImage: url,
-                                gallery: [url, ...(existing.gallery?.slice(1) || [])],
-                              });
-                              showToast(`Uploaded & pushed photo live to ${editingDevId}!`);
-                              return;
-                            }
-                          }
-                          showToast('Photo uploaded! Click Publish below to push live.');
-                        })
-                      }
-                    />
-                  </label>
                 </div>
-                {devHeroImage && (
-                  <div className="aspect-[16/9] rounded-xl overflow-hidden border border-slate-200 bg-[#07142B]">
-                    <SafeImage
-                      src={devHeroImage}
-                      alt="Development preview"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Title Document
+                  </label>
+                  <input
+                    type="text"
+                    value={devTitleDoc}
+                    onChange={(e) => setDevTitleDoc(e.target.value)}
+                    placeholder="e.g. Certificate of Occupancy (C of O)"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Government Approval
+                  </label>
+                  <input
+                    type="text"
+                    value={devApproval}
+                    onChange={(e) => setDevApproval(e.target.value)}
+                    placeholder="e.g. Yegunda Govt. Approved"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Allocation Status
+                  </label>
+                  <input
+                    type="text"
+                    value={devAllocationStatus}
+                    onChange={(e) => setDevAllocationStatus(e.target.value)}
+                    placeholder="e.g. Immediate Allocation"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Initial Deposit Range
+                  </label>
+                  <input
+                    type="text"
+                    value={devInitialDepositRange}
+                    onChange={(e) => setDevInitialDepositRange(e.target.value)}
+                    placeholder="e.g. ₦5M – ₦15M"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Installment Duration
+                  </label>
+                  <input
+                    type="text"
+                    value={devInstallmentDuration}
+                    onChange={(e) => setDevInstallmentDuration(e.target.value)}
+                    placeholder="e.g. 0 – 12 Months"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Delivery / Completion
+                  </label>
+                  <input
+                    type="text"
+                    value={devCompletion}
+                    onChange={(e) => setDevCompletion(e.target.value)}
+                    placeholder="e.g. Immediate Allocation"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Payment Plan Summary
+                  </label>
+                  <input
+                    type="text"
+                    value={devPaymentSummary}
+                    onChange={(e) => setDevPaymentSummary(e.target.value)}
+                    placeholder="0–3 Mos (0%) | 4–6 Mos (5%)"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+              </div>
+
+              <MultiImageManager
+                label="Estate Gallery & Banners (Multiple Allowed)"
+                images={devGallery}
+                onChange={async (nextImages) => {
+                  setDevGallery(nextImages);
+                  if (editingDevId) {
+                    const existing = developments.find((d) => d.id === editingDevId);
+                    if (existing) {
+                      await updateDevelopment({
+                        ...existing,
+                        heroImage: nextImages[0] || existing.heroImage,
+                        gallery: nextImages,
+                      });
+                      showToast(`Gallery updated & pushed live to ${editingDevId}!`);
+                    }
+                  }
+                }}
+                onNotify={showToast}
+              />
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Infrastructure Features (Comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={devInfrastructureText}
+                  onChange={(e) => setDevInfrastructureText(e.target.value)}
+                  placeholder="Good Road, 24hrs CCTV, Gated Estate, Steady Power, Streetlights, Drainage System"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Key Highlights (One per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={devHighlightsText}
+                  onChange={(e) => setDevHighlightsText(e.target.value)}
+                  placeholder="Certificate of Occupancy (C of O)&#10;Immediate Allocation"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
               </div>
 
               <div>
@@ -1511,6 +1864,163 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setDevDesc(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
                 />
+              </div>
+
+              {/* Structured Plot Tiers & Installment Plan Editor */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#07142B]">
+                      Plot Tiers &amp; Installment Plans ({devPlotTiers.length})
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Add 300 SQM, 500 SQM, 1,000 SQM tiers &amp; monthly repayment rows.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addPlotTier}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0A1D42] text-[#FACC15] text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Tier</span>
+                  </button>
+                </div>
+
+                {devPlotTiers.map((tier, tIdx) => (
+                  <div
+                    key={tIdx}
+                    className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-mono-tech font-bold text-[#0A1D42]">
+                        Tier #{tIdx + 1}: {tier.label || 'Plot Tier'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removePlotTier(tIdx)}
+                        className="text-[11px] text-red-600 font-bold hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={tier.label}
+                        onChange={(e) => updatePlotTierField(tIdx, 'label', e.target.value)}
+                        placeholder="Label (300 SQM)"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={tier.category}
+                        onChange={(e) => updatePlotTierField(tIdx, 'category', e.target.value)}
+                        placeholder="Residential"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                      <input
+                        type="number"
+                        value={tier.sqm}
+                        onChange={(e) =>
+                          updatePlotTierField(tIdx, 'sqm', Number(e.target.value) || 0)
+                        }
+                        placeholder="SQM"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={tier.price}
+                        onChange={(e) => updatePlotTierField(tIdx, 'price', e.target.value)}
+                        placeholder="Price (₦)"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={tier.zone}
+                        onChange={(e) => updatePlotTierField(tIdx, 'zone', e.target.value)}
+                        placeholder="Zone A / B"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                      <input
+                        type="text"
+                        value={tier.initialDeposit}
+                        onChange={(e) =>
+                          updatePlotTierField(tIdx, 'initialDeposit', e.target.value)
+                        }
+                        placeholder="Init. Deposit"
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                      />
+                    </div>
+
+                    <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase text-slate-500">
+                          Installment Rows ({tier.plans?.length || 0})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addInstallmentRow(tIdx)}
+                          className="text-[10px] font-bold text-[#0A1D42] hover:underline cursor-pointer"
+                        >
+                          + Add Row
+                        </button>
+                      </div>
+                      {(tier.plans || []).map((plan, pIdx) => (
+                        <div key={pIdx} className="grid grid-cols-12 gap-1 items-center">
+                          <input
+                            type="text"
+                            value={plan.duration}
+                            onChange={(e) =>
+                              updateInstallmentField(tIdx, pIdx, 'duration', e.target.value)
+                            }
+                            placeholder="0-3 Mos"
+                            className="col-span-3 px-1.5 py-1 rounded border border-slate-200 text-[10px]"
+                          />
+                          <input
+                            type="text"
+                            value={plan.surcharge}
+                            onChange={(e) =>
+                              updateInstallmentField(tIdx, pIdx, 'surcharge', e.target.value)
+                            }
+                            placeholder="0%"
+                            className="col-span-2 px-1.5 py-1 rounded border border-slate-200 text-[10px]"
+                          />
+                          <input
+                            type="text"
+                            value={plan.totalAmount}
+                            onChange={(e) =>
+                              updateInstallmentField(tIdx, pIdx, 'totalAmount', e.target.value)
+                            }
+                            placeholder="Total"
+                            className="col-span-3 px-1.5 py-1 rounded border border-slate-200 text-[10px]"
+                          />
+                          <input
+                            type="text"
+                            value={plan.monthlyRepayment}
+                            onChange={(e) =>
+                              updateInstallmentField(tIdx, pIdx, 'monthlyRepayment', e.target.value)
+                            }
+                            placeholder="Monthly"
+                            className="col-span-3 px-1.5 py-1 rounded border border-slate-200 text-[10px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeInstallmentRow(tIdx, pIdx)}
+                            className="col-span-1 text-red-500 flex justify-center cursor-pointer"
+                            aria-label="Remove installment row"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <button
@@ -1539,9 +2049,19 @@ export const AdminPage: React.FC = () => {
                       />
                     </div>
                     <div className="min-w-0">
-                      <span className="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded bg-[#FACC15] text-[#07142B]">
-                        {d.id} • {d.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded bg-[#FACC15] text-[#07142B]">
+                          {d.id} • {d.status}
+                        </span>
+                        {d.isHeroFeatured && (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#0A1D42] text-[#FACC15] uppercase">
+                            Hero Featured
+                          </span>
+                        )}
+                        <span className="text-[10px] font-mono-tech text-slate-500">
+                          {d.gallery?.length || 1} photo{(d.gallery?.length || 1) === 1 ? '' : 's'}
+                        </span>
+                      </div>
                       <h4 className="font-bold text-sm text-[#07142B] truncate mt-1">{d.name}</h4>
                       <p className="text-xs text-slate-500">{d.startingPrice}</p>
                     </div>

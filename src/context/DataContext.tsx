@@ -127,7 +127,7 @@ const STORAGE_KEYS = {
 };
 
 const REQUIRED_CORRIDOR_PROPERTY_IDS = ['EGP-109', 'EGP-110', 'EGP-111'];
-const REQUIRED_DEVELOPMENT_IDS = ['DEV-04'];
+const REQUIRED_DEVELOPMENT_IDS = ['DEV-LAT', 'DEV-04'];
 const REQUIRED_COOWNERSHIP_IDS = ['EGP-CO-05'];
 
 function cleanCorridorText(text: string): string {
@@ -159,6 +159,17 @@ function sanitizeCoOwnershipCorridor(c: CoOwnershipAsset): CoOwnershipAsset {
     ...c,
     location: cleanCorridorText(c.location),
   };
+}
+
+function sortDevelopmentsFeaturedFirst(items: DevelopmentProject[]): DevelopmentProject[] {
+  return [...items].sort((a, b) => {
+    const aFeatured = a.isHeroFeatured ? 1 : 0;
+    const bFeatured = b.isHeroFeatured ? 1 : 0;
+    if (aFeatured !== bFeatured) return bFeatured - aFeatured;
+    if (a.id === 'DEV-LAT' && b.id !== 'DEV-LAT') return -1;
+    if (b.id === 'DEV-LAT' && a.id !== 'DEV-LAT') return 1;
+    return 0;
+  });
 }
 
 function mergeMissingSeedItems<T extends { id: string }>(
@@ -213,7 +224,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             INITIAL_DEVELOPMENTS,
             REQUIRED_DEVELOPMENT_IDS
           );
-          return merged;
+          return sortDevelopmentsFeaturedFirst(merged);
         }
       }
     } catch (e) {
@@ -453,7 +464,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               console.warn('Syncing new corridor developments to Firestore skipped:', e);
             }
           }
-          setDevelopments(merged);
+          setDevelopments(sortDevelopmentsFeaturedFirst(merged));
           markSyncedNow();
         }
       },
@@ -643,7 +654,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addDevelopment = async (newDev: Omit<DevelopmentProject, 'id'>) => {
     const id = `DEV-${Math.floor(10 + Math.random() * 90)}`;
     const development: DevelopmentProject = sanitizeDevelopmentCorridor({ ...newDev, id });
-    setDevelopments((prev) => [development, ...prev]);
+    setDevelopments((prev) => sortDevelopmentsFeaturedFirst([development, ...prev]));
 
     try {
       setIsPushingLive(true);
@@ -659,7 +670,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateDevelopment = async (updatedDev: DevelopmentProject) => {
     const cleanDev = sanitizeDevelopmentCorridor(updatedDev);
-    setDevelopments((prev) => prev.map((d) => (d.id === cleanDev.id ? cleanDev : d)));
+    setDevelopments((prev) =>
+      sortDevelopmentsFeaturedFirst(prev.map((d) => (d.id === cleanDev.id ? cleanDev : d)))
+    );
 
     try {
       setIsPushingLive(true);

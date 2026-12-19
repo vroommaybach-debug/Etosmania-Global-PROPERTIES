@@ -52,6 +52,30 @@ export interface Property {
     projectedAnnualYield: string;
     holdPeriod: string;
   };
+  titleDocument?: string;
+  developerPartner?: string;
+  allocationStatus?: string;
+  paymentPlanSummary?: string;
+  initialDeposit?: string;
+  installmentDuration?: string;
+}
+
+export interface PlotInstallmentPlan {
+  duration: string;
+  surcharge: string;
+  totalAmount: string;
+  initialDeposit: string;
+  monthlyRepayment: string;
+}
+
+export interface DevelopmentPlotTier {
+  label: string;
+  category: 'Residential' | 'Commercial' | 'Mixed-Use' | string;
+  sqm: number;
+  price: string;
+  zone: string;
+  initialDeposit: string;
+  plans?: PlotInstallmentPlan[];
 }
 
 export interface DevelopmentProject {
@@ -59,6 +83,7 @@ export interface DevelopmentProject {
   name: string;
   tagline: string;
   location: string;
+  area?: LocationArea;
   completionDate: string;
   status: 'Ongoing' | 'Completed' | 'Upcoming';
   startingPrice: string;
@@ -69,6 +94,16 @@ export interface DevelopmentProject {
   heroImage: string;
   gallery: string[];
   brochureUrl?: string;
+  developerPartner?: string;
+  titleDocument?: string;
+  governmentApproval?: string;
+  allocationStatus?: string;
+  paymentPlanSummary?: string;
+  initialDepositRange?: string;
+  installmentDuration?: string;
+  infrastructure?: string[];
+  plotTiers?: DevelopmentPlotTier[];
+  isHeroFeatured?: boolean;
 }
 
 export interface ServiceItem {
@@ -96,6 +131,13 @@ export interface CoOwnershipAsset {
   minimumHold: string;
   status: 'Open for Subscription' | '85% Subscribed' | 'Fully Subscribed';
   image: string;
+  gallery?: string[];
+  description?: string;
+  titleDocument?: string;
+  developerPartner?: string;
+  initialDeposit?: string;
+  paymentPlanSummary?: string;
+  payoutFrequency?: string;
   highlights: string[];
 }
 

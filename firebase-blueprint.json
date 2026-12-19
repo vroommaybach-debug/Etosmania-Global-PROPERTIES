@@ -24,7 +24,13 @@
         "description": { "type": "string" },
         "features": { "type": "array" },
         "images": { "type": "array" },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string" },
+        "titleDocument": { "type": "string" },
+        "developerPartner": { "type": "string" },
+        "allocationStatus": { "type": "string" },
+        "paymentPlanSummary": { "type": "string" },
+        "initialDeposit": { "type": "string" },
+        "installmentDuration": { "type": "string" }
       },
       "required": ["id", "title", "price", "mode", "location", "address", "createdAt"]
     },
@@ -50,7 +56,19 @@
         "timeline": { "type": "array" },
         "faqs": { "type": "array" },
         "mapQuery": { "type": "string" },
-        "featured": { "type": "boolean" }
+        "featured": { "type": "boolean" },
+        "isHeroFeatured": { "type": "boolean" },
+        "area": { "type": "string" },
+        "developerPartner": { "type": "string" },
+        "titleDocument": { "type": "string" },
+        "governmentApproval": { "type": "string" },
+        "allocationStatus": { "type": "string" },
+        "paymentPlanSummary": { "type": "string" },
+        "initialDepositRange": { "type": "string" },
+        "installmentDuration": { "type": "string" },
+        "infrastructure": { "type": "array" },
+        "plotTiers": { "type": "array" },
+        "gallery": { "type": "array" }
       },
       "required": ["id", "name", "location", "developer", "status", "startingPrice"]
     },
@@ -87,6 +105,12 @@
         "holdPeriod": { "type": "string" },
         "titleDocument": { "type": "string" },
         "image": { "type": "string" },
+        "gallery": { "type": "array" },
+        "description": { "type": "string" },
+        "developerPartner": { "type": "string" },
+        "initialDeposit": { "type": "string" },
+        "paymentPlanSummary": { "type": "string" },
+        "payoutFrequency": { "type": "string" },
         "highlights": { "type": "array" },
         "category": { "type": "string" }
       },

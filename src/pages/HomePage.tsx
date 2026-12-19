@@ -18,6 +18,10 @@ import {
   Calendar,
   ChevronRight,
   ChevronDown,
+  Expand,
+  Building2,
+  FileCheck2,
+  CreditCard,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import {
@@ -28,6 +32,7 @@ import {
 import { PropertyCard } from '../components/property/PropertyCard';
 import { SectionHeading } from '../components/common/SectionHeading';
 import { SafeImage } from '../components/common/SafeImage';
+import { LightboxModal } from '../components/gallery/LightboxModal';
 import { AfrocentricPattern } from '../components/common/AfrocentricPattern';
 import { getWhatsAppUrl, getCoOwnershipWhatsAppUrl } from '../utils/whatsapp';
 
@@ -45,12 +50,24 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 export const HomePage: React.FC = () => {
   const {
     properties,
+    developments,
     services,
     coOwnershipAssets,
     siteConfig,
     openInspectionModal,
   } = useData();
   const navigate = useNavigate();
+
+  // Flagship Hero Project Spotlight State
+  const heroDevelopment =
+    developments.find((d) => d.isHeroFeatured) || developments[0];
+  const heroDevGallery = heroDevelopment?.gallery?.length
+    ? heroDevelopment.gallery
+    : heroDevelopment?.heroImage
+    ? [heroDevelopment.heroImage]
+    : [];
+  const [spotlightImgIdx, setSpotlightImgIdx] = useState<number>(0);
+  const [spotlightLightboxOpen, setSpotlightLightboxOpen] = useState<boolean>(false);
 
   // Hero Filter Bar State
   const [selectedType, setSelectedType] = useState<string>('All');
@@ -353,6 +370,219 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* =====================================================================
+          1B. FLAGSHIP HERO DEVELOPMENT SPOTLIGHT (LEKKI AVIATION TOWN)
+      ====================================================================== */}
+      {heroDevelopment && (
+        <section className="relative bg-[#07142B] text-white py-14 lg:py-20 border-b-4 border-[#FACC15] overflow-hidden">
+          <AfrocentricPattern className="absolute inset-0" opacity={0.04} />
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              {/* Left Interactive 3-Banner Gallery Showcase */}
+              <div className="lg:col-span-6 space-y-3.5">
+                <button
+                  type="button"
+                  onClick={() => setSpotlightLightboxOpen(true)}
+                  className="relative w-full aspect-[4/4.2] sm:aspect-[4/3.6] rounded-3xl overflow-hidden bg-[#0A1D42] border-2 border-[#FACC15]/50 shadow-2xl cursor-pointer group block"
+                  aria-label={`View ${heroDevelopment.name} full gallery`}
+                >
+                  <SafeImage
+                    src={heroDevGallery[spotlightImgIdx] || heroDevelopment.heroImage}
+                    alt={`${heroDevelopment.name} banner ${spotlightImgIdx + 1}`}
+                    fitMode="auto"
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute bottom-4 right-4 z-20 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#07142B]/90 text-[#FACC15] text-xs font-bold border border-[#FACC15]/40 backdrop-blur-xs">
+                    <Expand className="w-3.5 h-3.5" />
+                    <span>Expand Banner ({spotlightImgIdx + 1}/{heroDevGallery.length})</span>
+                  </span>
+                </button>
+
+                {heroDevGallery.length > 1 && (
+                  <div className="grid grid-cols-3 gap-3">
+                    {heroDevGallery.slice(0, 6).map((img, idx) => (
+                      <button
+                        type="button"
+                        key={`${img}-${idx}`}
+                        onClick={() => setSpotlightImgIdx(idx)}
+                        className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-[#0A1D42] cursor-pointer transition-all ${
+                          spotlightImgIdx === idx
+                            ? 'ring-2 ring-[#FACC15] scale-[1.02]'
+                            : 'opacity-70 hover:opacity-100 border border-white/15'
+                        }`}
+                      >
+                        <SafeImage
+                          src={img}
+                          alt={`${heroDevelopment.name} preview ${idx + 1}`}
+                          fitMode="auto"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Right Project Details */}
+              <div className="lg:col-span-6 space-y-5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="px-3 py-1 rounded-md bg-[#FACC15] text-[#07142B] font-extrabold text-[11px] uppercase tracking-[0.18em]">
+                    Hero Project • Flagship Development
+                  </span>
+                  {heroDevelopment.developerPartner && (
+                    <span className="inline-flex items-center gap-1.5 text-xs text-blue-100/90 font-semibold">
+                      <Building2 className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <span>By {heroDevelopment.developerPartner}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <h2 className="font-serif-luxury text-3xl sm:text-5xl font-bold text-white leading-tight">
+                    {heroDevelopment.name}
+                  </h2>
+                  <p className="text-[#FACC15] text-sm sm:text-base font-semibold mt-1.5">
+                    {heroDevelopment.tagline}
+                  </p>
+                </div>
+
+                <div className="flex items-start gap-2 text-sm text-blue-100/90">
+                  <MapPin className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5" />
+                  <span>{heroDevelopment.location}</span>
+                </div>
+
+                {/* Key Metrics Grid */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/15">
+                    <p className="text-[10px] font-mono-tech uppercase tracking-widest text-[#FACC15]">
+                      Prime Plot Tiers
+                    </p>
+                    <p className="font-mono-tech text-lg sm:text-xl font-bold text-white tabular-nums mt-0.5">
+                      {heroDevelopment.startingPrice}
+                    </p>
+                    <p className="text-[11px] text-blue-200/80 mt-0.5">
+                      {heroDevelopment.plotTiers?.length
+                        ? heroDevelopment.plotTiers.map((t) => `${t.sqm} SQM`).filter((v, i, a) => a.indexOf(v) === i).join(' • ')
+                        : `${heroDevelopment.totalUnits} Total Units`}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/15">
+                    <p className="text-[10px] font-mono-tech uppercase tracking-widest text-[#FACC15] flex items-center gap-1">
+                      <CreditCard className="w-3 h-3" />
+                      <span>Flexible Payment</span>
+                    </p>
+                    <p className="font-mono-tech text-lg sm:text-xl font-bold text-white tabular-nums mt-0.5">
+                      {heroDevelopment.installmentDuration || 'Flexible Plans'}
+                    </p>
+                    <p className="text-[11px] text-blue-200/80 mt-0.5 tabular-nums">
+                      Deposit: {heroDevelopment.initialDepositRange || 'Contact Desk'}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/15">
+                    <p className="text-[10px] font-mono-tech uppercase tracking-widest text-[#FACC15] flex items-center gap-1">
+                      <FileCheck2 className="w-3 h-3" />
+                      <span>Title &amp; Security</span>
+                    </p>
+                    <p className="text-sm font-bold text-white mt-0.5">
+                      {heroDevelopment.titleDocument || 'Verified Title'}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/15">
+                    <p className="text-[10px] font-mono-tech uppercase tracking-widest text-[#FACC15] flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Approval &amp; Allocation</span>
+                    </p>
+                    <p className="text-sm font-bold text-emerald-300 mt-0.5">
+                      {heroDevelopment.allocationStatus || heroDevelopment.completionDate}
+                    </p>
+                    {heroDevelopment.governmentApproval && (
+                      <p className="text-[11px] text-blue-200/80 mt-0.5">
+                        {heroDevelopment.governmentApproval}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Plot Tier Quick Chips */}
+                {heroDevelopment.plotTiers && heroDevelopment.plotTiers.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {heroDevelopment.plotTiers.slice(0, 4).map((tier, idx) => (
+                      <Link
+                        key={`${tier.label}-${idx}`}
+                        to={`/developments/${heroDevelopment.id}`}
+                        className="p-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 hover:border-[#FACC15]/60 transition-all"
+                      >
+                        <p className="text-[10px] uppercase tracking-wider text-blue-200/75 truncate">
+                          {tier.category}
+                        </p>
+                        <p className="text-xs font-bold text-white truncate">{tier.label}</p>
+                        <p className="font-mono-tech text-xs font-bold text-[#FACC15] tabular-nums mt-0.5">
+                          {tier.price}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+
+                {/* CTAs */}
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <Link
+                    to={`/developments/${heroDevelopment.id}`}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#07142B] font-extrabold text-xs uppercase tracking-wider shadow-lg transition-all"
+                  >
+                    <span>View Full Payment Plan &amp; Gallery</span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openInspectionModal({
+                        id: heroDevelopment.id,
+                        title: heroDevelopment.name,
+                      })
+                    }
+                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-white hover:bg-blue-50 text-[#07142B] font-extrabold text-xs uppercase tracking-wider cursor-pointer transition-all"
+                  >
+                    <Calendar className="w-4 h-4 text-[#0A1D42]" />
+                    <span>Book Free Inspection</span>
+                  </button>
+
+                  <a
+                    href={getWhatsAppUrl(
+                      `Hello Etosmania Global Properties, I would like to request the brochure and installment payment plan for *${heroDevelopment.name}* (${heroDevelopment.location}).`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-white font-bold text-xs uppercase tracking-wider shadow-md transition-all"
+                  >
+                    <MessageCircle className="w-4 h-4 fill-white" />
+                    <span>WhatsApp Brochure</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <LightboxModal
+            images={heroDevGallery}
+            currentIndex={spotlightImgIdx}
+            isOpen={spotlightLightboxOpen}
+            onClose={() => setSpotlightLightboxOpen(false)}
+            onPrev={() =>
+              setSpotlightImgIdx((prev) => (prev === 0 ? heroDevGallery.length - 1 : prev - 1))
+            }
+            onNext={() =>
+              setSpotlightImgIdx((prev) => (prev === heroDevGallery.length - 1 ? 0 : prev + 1))
+            }
+            title={heroDevelopment.name}
+          />
+        </section>
+      )}
 
       {/* =====================================================================
           2. STRATEGIC LAGOS CORRIDORS (AJAH, LEKKI, EGBEDA, AKOWONJO, AGBARA)

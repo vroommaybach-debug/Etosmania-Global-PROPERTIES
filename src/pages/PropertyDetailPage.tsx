@@ -253,12 +253,43 @@ export const PropertyDetailPage: React.FC = () => {
                 <p className="text-xs font-mono-tech uppercase tracking-widest text-slate-400">
                   Verified Acquisition Price
                 </p>
-                <p className="font-mono-tech text-3xl font-bold text-[#0A1D42] mt-1">
+                <p className="font-mono-tech text-3xl font-bold text-[#0A1D42] mt-1 tabular-nums">
                   {property.priceFormatted}
                 </p>
+                {property.initialDeposit && (
+                  <p className="text-xs font-semibold text-slate-700 mt-1.5 tabular-nums">
+                    Initial Deposit: <strong>{property.initialDeposit}</strong>
+                  </p>
+                )}
+                {property.installmentDuration && (
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Duration: <strong>{property.installmentDuration}</strong>
+                  </p>
+                )}
                 <p className="text-xs text-emerald-700 font-semibold mt-1">
-                  ✓ Flexible Milestone Payment Plans Available
+                  ✓ {property.paymentPlanSummary || 'Flexible Milestone Payment Plans Available'}
                 </p>
+                {(property.titleDocument || property.allocationStatus || property.developerPartner) && (
+                  <div className="mt-3 pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+                    {property.titleDocument && (
+                      <p className="text-slate-600">
+                        Title: <strong className="text-[#07142B]">{property.titleDocument}</strong>
+                      </p>
+                    )}
+                    {property.allocationStatus && (
+                      <p className="text-slate-600">
+                        Allocation:{' '}
+                        <strong className="text-emerald-700">{property.allocationStatus}</strong>
+                      </p>
+                    )}
+                    {property.developerPartner && (
+                      <p className="text-slate-600">
+                        Partner:{' '}
+                        <strong className="text-[#07142B]">{property.developerPartner}</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
